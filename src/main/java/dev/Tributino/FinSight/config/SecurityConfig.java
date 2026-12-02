@@ -18,15 +18,18 @@ import org.springframework.security.web.authentication.UsernamePasswordAuthentic
 public class SecurityConfig {
 
     private final SecurityFilter securityFilter;
+    private final UserRateLimitFilter userRateLimitFilter;
     private final CustomAuthenticationEntryPoint authenticationEntryPoint;
     private final CustomAccessDeniedHandler accessDeniedHandler;
 
     public SecurityConfig(
             SecurityFilter securityFilter,
+            UserRateLimitFilter userRateLimitFilter,
             CustomAuthenticationEntryPoint authenticationEntryPoint,
             CustomAccessDeniedHandler accessDeniedHandler
     ) {
         this.securityFilter = securityFilter;
+        this.userRateLimitFilter = userRateLimitFilter;
         this.authenticationEntryPoint = authenticationEntryPoint;
         this.accessDeniedHandler = accessDeniedHandler;
     }
@@ -59,6 +62,11 @@ public class SecurityConfig {
 
                 .addFilterBefore(
                         securityFilter,
+                        UsernamePasswordAuthenticationFilter.class
+                )
+
+                .addFilterAfter(
+                        userRateLimitFilter,
                         UsernamePasswordAuthenticationFilter.class
                 );
 
