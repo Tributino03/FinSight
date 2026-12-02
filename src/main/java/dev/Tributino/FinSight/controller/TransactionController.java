@@ -5,8 +5,11 @@ import dev.Tributino.FinSight.dto.transaction.TransactionRequest;
 import dev.Tributino.FinSight.dto.transaction.TransactionResponse;
 import dev.Tributino.FinSight.dto.transaction.TransactionUpdateRequest;
 import dev.Tributino.FinSight.enums.TransactionType;
+import dev.Tributino.FinSight.service.IdempotencyService;
 import dev.Tributino.FinSight.service.TransactionService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -19,18 +22,27 @@ import java.util.List;
 @RequestMapping("/api/transactions")
 public class TransactionController {
 
-    private final TransactionService transactionService;
+    private static final String IDEMPOTENCY_KEY_HEADER = "Idempotency-Key";
+    private static final String IDEMPOTENT_REPLAYED_HEADER = "Idempotent-Replayed";
 
-    public TransactionController(TransactionService transactionService) {
+    private final TransactionService transactionService;
+    private final IdempotencyService idempotencyService;
+
+    public TransactionController(
+            TransactionService transactionService,
+            IdempotencyService idempotencyService) {
+
         this.transactionService = transactionService;
+        this.idempotencyService = idempotencyService;
     }
 
     @GetMapping
     public ResponseEntity<List<TransactionResponse>> findAllByUser(
-            @AuthenticationPrincipal User loggedUser) {
+            @AuthenticationPrincipal User loggedUser,
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
         return ResponseEntity.ok(
-                transactionService.findAllByUser(loggedUser)
+                transactionService.findAllByUser(loggedUser, pageable)
         );
     }
 
@@ -47,10 +59,11 @@ public class TransactionController {
     @GetMapping("/account/{accountId}")
     public ResponseEntity<List<TransactionResponse>> findByAccountId(
             @PathVariable Long accountId,
-            @AuthenticationPrincipal User loggedUser) {
+            @AuthenticationPrincipal User loggedUser,
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
         return ResponseEntity.ok(
-                transactionService.findByAccountId(accountId, loggedUser)
+                transactionService.findByAccountId(accountId, loggedUser, pageable)
         );
     }
 
@@ -59,14 +72,16 @@ public class TransactionController {
             @PathVariable Long accountId,
             @RequestParam LocalDateTime startDate,
             @RequestParam LocalDateTime endDate,
-            @AuthenticationPrincipal User loggedUser) {
+            @AuthenticationPrincipal User loggedUser,
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
         return ResponseEntity.ok(
                 transactionService.filterTransactionsByAccountAndDate(
                         accountId,
                         startDate,
                         endDate,
-                        loggedUser
+                        loggedUser,
+                        pageable
                 )
         );
     }
@@ -74,64 +89,79 @@ public class TransactionController {
     @GetMapping("/category/{categoryId}")
     public ResponseEntity<List<TransactionResponse>> findByCategoryId(
             @PathVariable Long categoryId,
-            @AuthenticationPrincipal User loggedUser) {
+            @AuthenticationPrincipal User loggedUser,
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
         return ResponseEntity.ok(
-                transactionService.findByCategoryId(categoryId, loggedUser)
+                transactionService.findByCategoryId(categoryId, loggedUser, pageable)
         );
     }
 
     @GetMapping("/type")
     public ResponseEntity<List<TransactionResponse>> findByTransactionType(
             @RequestParam TransactionType transactionType,
-            @AuthenticationPrincipal User loggedUser) {
+            @AuthenticationPrincipal User loggedUser,
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
         return ResponseEntity.ok(
                 transactionService.findByTransactionType(
                         transactionType,
-                        loggedUser
+                        loggedUser,
+                        pageable
                 )
         );
     }
 
     @PostMapping("/account/{accountId}/category/{categoryId}/debit")
     public ResponseEntity<TransactionResponse> createDebit(
+            @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
             @Valid @RequestBody TransactionRequest request,
             @PathVariable Long accountId,
             @PathVariable Long categoryId,
             @AuthenticationPrincipal User loggedUser) {
 
-        TransactionResponse createdTransaction =
-                transactionService.createDebit(
+        IdempotencyService.Result<TransactionResponse> result =
+                idempotencyService.execute(
+                        loggedUser.getId(),
+                        idempotencyKey,
+                        "DEBIT:" + accountId + ":" + categoryId,
                         request,
-                        accountId,
-                        categoryId,
-                        loggedUser
+                        TransactionResponse.class,
+                        () -> transactionService.createDebit(
+                                request,
+                                accountId,
+                                categoryId,
+                                loggedUser
+                        )
                 );
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(createdTransaction);
+        return toCreatedResponse(result);
     }
 
     @PostMapping("/account/{accountId}/category/{categoryId}/credit")
     public ResponseEntity<TransactionResponse> createCredit(
+            @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
             @Valid @RequestBody TransactionRequest request,
             @PathVariable Long accountId,
             @PathVariable Long categoryId,
             @AuthenticationPrincipal User loggedUser) {
 
-        TransactionResponse createdTransaction =
-                transactionService.createCredit(
+        IdempotencyService.Result<TransactionResponse> result =
+                idempotencyService.execute(
+                        loggedUser.getId(),
+                        idempotencyKey,
+                        "CREDIT:" + accountId + ":" + categoryId,
                         request,
-                        accountId,
-                        categoryId,
-                        loggedUser
+                        TransactionResponse.class,
+                        () -> transactionService.createCredit(
+                                request,
+                                accountId,
+                                categoryId,
+                                loggedUser
+                        )
                 );
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(createdTransaction);
+        return toCreatedResponse(result);
     }
 
     @PatchMapping("/{id}")
@@ -162,5 +192,14 @@ public class TransactionController {
                 );
 
         return ResponseEntity.ok(cancelledTransaction);
+    }
+
+    private ResponseEntity<TransactionResponse> toCreatedResponse(
+            IdempotencyService.Result<TransactionResponse> result) {
+
+        return ResponseEntity
+                .status(HttpStatus.CREATED)
+                .header(IDEMPOTENT_REPLAYED_HEADER, String.valueOf(result.replayed()))
+                .body(result.body());
     }
 }
