@@ -24,14 +24,13 @@ public class TokenService {
     public String generateToken(User user) {
         try {
             Algorithm algorithm = Algorithm.HMAC256(secret);
-
             return JWT.create()
                     .withIssuer(ISSUER)
                     .withSubject(user.getEmail())
                     .withJWTId(UUID.randomUUID().toString())
+                    .withClaim("tokenVersion", user.getTokenVersion())
                     .withExpiresAt(generateExpirationDate())
                     .sign(algorithm);
-
         } catch (JWTCreationException exception) {
             throw new RuntimeException("Failed to generate JWT token.", exception);
         }

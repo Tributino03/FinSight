@@ -40,6 +40,9 @@ public class User implements UserDetails {
     @CreationTimestamp
     private LocalDateTime createdAt;
 
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
+
     protected User() {
     }
 
@@ -161,4 +164,12 @@ public class User implements UserDetails {
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+    public void revokeAllTokens() {
+        this.tokenVersion++;
+    }
+
 }
