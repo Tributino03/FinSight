@@ -70,9 +70,8 @@ public class UserService {
         }
 
         if (request.password() != null && !request.password().isBlank()) {
-            loggedUser.changePassword(
-                    passwordEncoder.encode(request.password())
-            );
+            loggedUser.changePassword(passwordEncoder.encode(request.password()));
+            loggedUser.revokeAllTokens();
         }
 
         User savedUser = userRepository.save(loggedUser);
