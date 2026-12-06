@@ -12,14 +12,9 @@ public record RateLimitProperties(
         Rule forgotEmail,
         Rule resetIp,
         Rule resetFailuresIp,
+        Rule registerIp,
         Bucket general
 ) {
-
-    /** Contador de janela fixa (autenticação). */
-    public record Rule(int maxAttempts, Duration window, boolean failClosed) {
-    }
-
-    /** Token bucket (tráfego geral): capacity = burst; refillTokens por refillPeriod = taxa sustentada. */
-    public record Bucket(int capacity, int refillTokens, Duration refillPeriod, boolean failClosed) {
-    }
+    public record Rule(int maxAttempts, Duration window, boolean failClosed) {}
+    public record Bucket(int capacity, int refillTokens, Duration refillPeriod, boolean failClosed) {}
 }
