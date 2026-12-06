@@ -13,6 +13,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -61,7 +62,7 @@ class UserRateLimitFilterTest {
     @BeforeEach
     void setUp() {
         Rule rule = new Rule(5, Duration.ofMinutes(15), true);
-        RateLimitProperties props = new RateLimitProperties(rule, rule, rule, rule, rule, rule, BUCKET);
+        RateLimitProperties props = new RateLimitProperties(rule, rule, rule, rule, rule, rule, rule, BUCKET);
 
         registry = new SimpleMeterRegistry();
         filter = new UserRateLimitFilter(limiter, props, new RateLimitMetrics(registry), exceptionResolver);
@@ -83,81 +84,92 @@ class UserRateLimitFilterTest {
                 new UsernamePasswordAuthenticationToken(user, null, AuthorityUtils.NO_AUTHORITIES));
     }
 
-    @Test
-    @DisplayName("should skip unauthenticated requests without touching the limiter")
-    void shouldSkipUnauthenticatedRequests() throws Exception {
-        filter.doFilter(request, response, chain);
+    @Nested
+    @DisplayName("requests that must skip the limiter")
+    class SkippedRequests {
 
-        assertThat(chain.getRequest()).isNotNull();
-        verify(limiter, never()).consumeToken(anyString(), any(), anyInt());
+        @Test
+        @DisplayName("should skip unauthenticated requests without touching the limiter")
+        void shouldSkipUnauthenticatedRequests() throws Exception {
+            filter.doFilter(request, response, chain);
+
+            assertThat(chain.getRequest()).isNotNull();
+            verify(limiter, never()).consumeToken(anyString(), any(), anyInt());
+        }
+
+        @Test
+        @DisplayName("should skip anonymous authentication")
+        void shouldSkipAnonymousAuthentication() throws Exception {
+            SecurityContextHolder.getContext().setAuthentication(
+                    new AnonymousAuthenticationToken(
+                            "key", "anonymous", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
+
+            filter.doFilter(request, response, chain);
+
+            assertThat(chain.getRequest()).isNotNull();
+            verify(limiter, never()).consumeToken(anyString(), any(), anyInt());
+        }
+
+        @Test
+        @DisplayName("should skip CORS preflight (OPTIONS) even for authenticated users")
+        void shouldSkipPreflight() throws Exception {
+            request.setMethod("OPTIONS");
+
+            filter.doFilter(request, response, chain);
+
+            assertThat(chain.getRequest()).isNotNull();
+            verify(limiter, never()).consumeToken(anyString(), any(), anyInt());
+        }
     }
 
-    @Test
-    @DisplayName("should skip anonymous authentication")
-    void shouldSkipAnonymousAuthentication() throws Exception {
-        SecurityContextHolder.getContext().setAuthentication(
-                new AnonymousAuthenticationToken("key", "anonymous", AuthorityUtils.createAuthorityList("ROLE_ANONYMOUS")));
+    @Nested
+    @DisplayName("authenticated requests")
+    class AuthenticatedRequests {
 
-        filter.doFilter(request, response, chain);
+        @Test
+        @DisplayName("should use the authenticated user id as the bucket key and continue when allowed")
+        void shouldContinueWhenAllowed() throws Exception {
+            authenticateAs(7L);
+            when(limiter.consumeToken("rate:user:id:7", BUCKET, 1)).thenReturn(Decision.allow());
 
-        assertThat(chain.getRequest()).isNotNull();
-        verify(limiter, never()).consumeToken(anyString(), any(), anyInt());
-    }
+            filter.doFilter(request, response, chain);
 
-    @Test
-    @DisplayName("should skip CORS preflight (OPTIONS) even for authenticated users")
-    void shouldSkipPreflight() throws Exception {
-        request.setMethod("OPTIONS");
+            assertThat(chain.getRequest()).isNotNull();
+            verify(exceptionResolver, never()).resolveException(any(), any(), any(), any());
+        }
 
-        filter.doFilter(request, response, chain);
+        @Test
+        @DisplayName("should delegate a TooManyRequestsException to the resolver, stop the chain and count the block")
+        void shouldDelegateTooManyRequestsToResolver() throws Exception {
+            authenticateAs(7L);
+            when(limiter.consumeToken(eq("rate:user:id:7"), eq(BUCKET), eq(1))).thenReturn(Decision.deny(42));
 
-        assertThat(chain.getRequest()).isNotNull();
-        verify(limiter, never()).consumeToken(anyString(), any(), anyInt());
-    }
+            filter.doFilter(request, response, chain);
 
-    @Test
-    @DisplayName("should use the authenticated user id as the bucket key and continue when allowed")
-    void shouldContinueWhenAllowed() throws Exception {
-        authenticateAs(7L);
-        when(limiter.consumeToken("rate:user:id:7", BUCKET, 1)).thenReturn(Decision.allow());
+            ArgumentCaptor<Exception> captor = ArgumentCaptor.forClass(Exception.class);
+            verify(exceptionResolver).resolveException(any(), any(), isNull(), captor.capture());
 
-        filter.doFilter(request, response, chain);
+            assertThat(captor.getValue()).isInstanceOf(TooManyRequestsException.class);
+            assertThat(((TooManyRequestsException) captor.getValue()).getRetryAfterSeconds()).isEqualTo(42);
+            assertThat(chain.getRequest()).as("the request must not reach the controller").isNull();
+            assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "general").counter().count())
+                    .isEqualTo(1.0);
+        }
 
-        assertThat(chain.getRequest()).isNotNull();
-        verify(exceptionResolver, never()).resolveException(any(), any(), any(), any());
-    }
+        @Test
+        @DisplayName("should delegate a fail-closed outage to the resolver and stop the chain")
+        void shouldDelegateUnavailableToResolver() throws Exception {
+            authenticateAs(7L);
+            when(limiter.consumeToken(anyString(), any(Bucket.class), anyInt()))
+                    .thenThrow(new RateLimiterUnavailableException(new RuntimeException("redis down")));
 
-    @Test
-    @DisplayName("should delegate a TooManyRequestsException to the resolver, stop the chain and count the block")
-    void shouldDelegateTooManyRequestsToResolver() throws Exception {
-        authenticateAs(7L);
-        when(limiter.consumeToken(eq("rate:user:id:7"), eq(BUCKET), eq(1))).thenReturn(Decision.deny(42));
+            filter.doFilter(request, response, chain);
 
-        filter.doFilter(request, response, chain);
+            ArgumentCaptor<Exception> captor = ArgumentCaptor.forClass(Exception.class);
+            verify(exceptionResolver).resolveException(any(), any(), isNull(), captor.capture());
 
-        ArgumentCaptor<Exception> captor = ArgumentCaptor.forClass(Exception.class);
-        verify(exceptionResolver).resolveException(any(), any(), isNull(), captor.capture());
-
-        assertThat(captor.getValue()).isInstanceOf(TooManyRequestsException.class);
-        assertThat(((TooManyRequestsException) captor.getValue()).getRetryAfterSeconds()).isEqualTo(42);
-        assertThat(chain.getRequest()).as("the request must not reach the controller").isNull();
-        assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "general").counter().count())
-                .isEqualTo(1.0);
-    }
-
-    @Test
-    @DisplayName("should delegate a fail-closed outage to the resolver and stop the chain")
-    void shouldDelegateUnavailableToResolver() throws Exception {
-        authenticateAs(7L);
-        when(limiter.consumeToken(anyString(), any(Bucket.class), anyInt()))
-                .thenThrow(new RateLimiterUnavailableException(new RuntimeException("redis down")));
-
-        filter.doFilter(request, response, chain);
-
-        ArgumentCaptor<Exception> captor = ArgumentCaptor.forClass(Exception.class);
-        verify(exceptionResolver).resolveException(any(), any(), isNull(), captor.capture());
-
-        assertThat(captor.getValue()).isInstanceOf(RateLimiterUnavailableException.class);
-        assertThat(chain.getRequest()).isNull();
+            assertThat(captor.getValue()).isInstanceOf(RateLimiterUnavailableException.class);
+            assertThat(chain.getRequest()).isNull();
+        }
     }
 }
