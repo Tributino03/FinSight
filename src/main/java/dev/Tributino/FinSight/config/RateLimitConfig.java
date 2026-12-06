@@ -24,11 +24,6 @@ public class RateLimitConfig {
         return new UserRateLimitFilter(limiter, props, metrics, exceptionResolver);
     }
 
-    /**
-     * Todo Filter vira bean => o Spring Boot o registra sozinho no container servlet (fora da ordem
-     * da cadeia do Spring Security). Desabilitamos o registro automático: o filtro só roda onde o
-     * SecurityConfig o posiciona (addFilterAfter).
-     */
     @Bean
     public FilterRegistrationBean<UserRateLimitFilter> userRateLimitFilterRegistration(
             UserRateLimitFilter filter) {

@@ -19,17 +19,6 @@ import org.springframework.web.servlet.HandlerExceptionResolver;
 
 import java.io.IOException;
 
-/**
- * Limite geral por usuário autenticado (token bucket). Roda DEPOIS do SecurityFilter (JWT), quando o
- * SecurityContext já tem o usuário. Requisições não autenticadas passam direto: elas são cobertas
- * pelos limites por IP/conta dos endpoints de autenticação.
- *
- * Exceções lançadas em filtros NÃO chegam ao @RestControllerAdvice; por isso delegamos ao
- * HandlerExceptionResolver, que as encaminha ao GlobalExceptionHandler (formato de erro único).
- *
- * Não é @Component de propósito: é declarado em RateLimitConfig com o registro automático desativado,
- * para rodar apenas onde o SecurityConfig o posiciona.
- */
 public class UserRateLimitFilter extends OncePerRequestFilter {
 
     private final RateLimiterService limiter;

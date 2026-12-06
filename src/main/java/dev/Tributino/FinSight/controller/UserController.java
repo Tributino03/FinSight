@@ -4,7 +4,9 @@ import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.user.RegisterRequest;
 import dev.Tributino.FinSight.dto.user.UpdateUserRequest;
 import dev.Tributino.FinSight.dto.user.UserResponse;
+import dev.Tributino.FinSight.service.AuthRateLimitService;
 import dev.Tributino.FinSight.service.UserService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
@@ -16,20 +18,22 @@ import org.springframework.web.bind.annotation.*;
 public class UserController {
 
     private final UserService userService;
+    private final AuthRateLimitService authRateLimitService;
 
-    public UserController(UserService userService) {
+    public UserController(UserService userService, AuthRateLimitService authRateLimitService) {
         this.userService = userService;
+        this.authRateLimitService = authRateLimitService;
     }
 
     @PostMapping
     public ResponseEntity<UserResponse> create(
-            @Valid @RequestBody RegisterRequest request
+            @Valid @RequestBody RegisterRequest request,
+            HttpServletRequest httpRequest
     ) {
-        UserResponse response = userService.create(request);
+        authRateLimitService.checkRegister(httpRequest.getRemoteAddr());
 
-        return ResponseEntity
-                .status(HttpStatus.CREATED)
-                .body(response);
+        UserResponse response = userService.create(request);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 
     @GetMapping("/me")
