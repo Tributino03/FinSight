@@ -100,6 +100,7 @@ public class PasswordResetService {
                         "User not found for password reset token", null));
 
         user.changePassword(passwordEncoder.encode(newPassword));
+        user.revokeAllTokens();
     }
 
     private String generateRawToken() {
