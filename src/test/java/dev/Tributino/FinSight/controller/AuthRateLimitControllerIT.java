@@ -20,6 +20,7 @@ class AuthRateLimitControllerIT extends AbstractRateLimitIT {
     private static final String LOGIN_ENDPOINT = "/api/auth/login";
     private static final String FORGOT_ENDPOINT = "/api/password/forgot";
     private static final String RESET_ENDPOINT = "/api/password/reset";
+    private static final String REGISTER_ENDPOINT = "/api/users";
 
     @Autowired
     private MockMvc mockMvc;
@@ -114,6 +115,53 @@ class AuthRateLimitControllerIT extends AbstractRateLimitIT {
                     .andExpect(status().isTooManyRequests())
                     .andExpect(result -> assertThat(result.getResponse().getHeader("Retry-After")).isNotNull());
         }
+    }
+
+    @Nested
+    @DisplayName("POST /api/users")
+    class Register {
+
+        @Test
+        @DisplayName("Should return 429 with Retry-After after 10 attempts from the same IP")
+        void blocksAfterTenAttemptsFromSameIp() throws Exception {
+            for (int i = 1; i <= 10; i++) {
+                register("novo" + i + "@finsight.dev", "10.0.7.1").andExpect(status().isCreated());
+            }
+
+            register("novo11@finsight.dev", "10.0.7.1")
+                    .andExpect(status().isTooManyRequests())
+                    .andExpect(jsonPath("$.status").value(429))
+                    .andExpect(result -> assertThat(result.getResponse().getHeader("Retry-After"))
+                            .matches("\\d+"));
+        }
+
+        @Test
+        @DisplayName("Should block by IP across different emails without affecting other IPs")
+        void ipLimitDoesNotAffectOtherIps() throws Exception {
+            for (int i = 1; i <= 10; i++) {
+                register("bot" + i + "@finsight.dev", "10.0.8.1").andExpect(status().isCreated());
+            }
+
+            register("bot11@finsight.dev", "10.0.8.1").andExpect(status().isTooManyRequests());
+            register("humano@finsight.dev", "10.0.8.2").andExpect(status().isCreated());
+        }
+
+        @Test
+        @DisplayName("Should also count attempts that fail (e.g. duplicated email)")
+        void countsFailedAttemptsToo() throws Exception {
+            register("dup@finsight.dev", "10.0.9.1").andExpect(status().isCreated());
+            for (int i = 0; i < 9; i++) {
+                register("dup@finsight.dev", "10.0.9.1").andExpect(status().isBadRequest());
+            }
+
+            register("dup@finsight.dev", "10.0.9.1").andExpect(status().isTooManyRequests());
+        }
+    }
+
+    private ResultActions register(String email, String ip) throws Exception {
+        return send(REGISTER_ENDPOINT, ip, """
+            {"name": "Fulano", "email": "%s", "password": "Senha@2026"}
+            """.formatted(email));
     }
 
     private ResultActions login(String email, String ip) throws Exception {

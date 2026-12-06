@@ -31,7 +31,10 @@ import org.springframework.test.context.ActiveProfiles;
         "app.rate-limit.general.capacity=20",
         "app.rate-limit.general.refill-tokens=60",
         "app.rate-limit.general.refill-period=1h",
-        "app.rate-limit.general.fail-closed=false"
+        "app.rate-limit.general.fail-closed=false",
+        "app.rate-limit.register-ip.max-attempts=10",
+        "app.rate-limit.register-ip.window=1h",
+        "app.rate-limit.register-ip.fail-closed=true"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
