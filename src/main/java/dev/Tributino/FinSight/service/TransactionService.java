@@ -11,6 +11,7 @@ import dev.Tributino.FinSight.enums.TransactionType;
 import dev.Tributino.FinSight.mapper.TransactionMapper;
 import dev.Tributino.FinSight.repository.TransactionRepository;
 import jakarta.persistence.EntityNotFoundException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -38,13 +39,15 @@ public class TransactionService {
         this.transactionMapper = transactionMapper;
     }
 
-    public List<TransactionResponse> findAllByUser(User loggedUser) {
-        return transactionRepository.findAllByUser(loggedUser)
+    @Transactional(readOnly = true)
+    public List<TransactionResponse> findAllByUser(User loggedUser, Pageable pageable) {
+        return transactionRepository.findAllByUser(loggedUser, pageable)
                 .stream()
                 .map(transactionMapper::toResponse)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public TransactionResponse findById(Long id, User loggedUser) {
         Transaction transaction = findEntityByIdAndUser(id, loggedUser);
         return transactionMapper.toResponse(transaction);
@@ -63,21 +66,37 @@ public class TransactionService {
         return transaction;
     }
 
-    public List<TransactionResponse> findByAccountId(Long accountId, User loggedUser) {
+    private Transaction findEntityByIdAndUserForUpdate(Long id, User loggedUser) {
+        Transaction transaction = transactionRepository.findByIdForUpdate(id)
+                .orElseThrow(() -> new EntityNotFoundException("Transaction not found"));
+
+        if (!transaction.getAccount().getUser().getId().equals(loggedUser.getId())) {
+            throw new AccessDeniedException(
+                    "Access denied: This transaction belongs to another user."
+            );
+        }
+
+        return transaction;
+    }
+
+    @Transactional(readOnly = true)
+    public List<TransactionResponse> findByAccountId(Long accountId, User loggedUser, Pageable pageable) {
         accountService.findEntityByIdAndUser(accountId, loggedUser);
 
         return transactionRepository
-                .findByAccountId(accountId)
+                .findByAccountId(accountId, pageable)
                 .stream()
                 .map(transactionMapper::toResponse)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public List<TransactionResponse> filterTransactionsByAccountAndDate(
             Long accountId,
             LocalDateTime startDate,
             LocalDateTime endDate,
-            User loggedUser) {
+            User loggedUser,
+            Pageable pageable) {
 
         if (startDate == null || endDate == null) {
             throw new IllegalArgumentException(
@@ -97,34 +116,40 @@ public class TransactionService {
                 .findByAccountIdAndTransactionDateBetween(
                         accountId,
                         startDate,
-                        endDate
+                        endDate,
+                        pageable
                 )
                 .stream()
                 .map(transactionMapper::toResponse)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public List<TransactionResponse> findByCategoryId(
             Long categoryId,
-            User loggedUser) {
+            User loggedUser,
+            Pageable pageable) {
 
         categoryService.findEntityByIdAndUser(categoryId, loggedUser);
 
         return transactionRepository
-                .findByCategoryId(categoryId)
+                .findByCategoryId(categoryId, pageable)
                 .stream()
                 .map(transactionMapper::toResponse)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public List<TransactionResponse> findByTransactionType(
             TransactionType transactionType,
-            User loggedUser) {
+            User loggedUser,
+            Pageable pageable) {
 
         return transactionRepository
                 .findByTransactionTypeAndAccount_UserId(
                         transactionType,
-                        loggedUser.getId()
+                        loggedUser.getId(),
+                        pageable
                 )
                 .stream()
                 .map(transactionMapper::toResponse)
@@ -207,20 +232,18 @@ public class TransactionService {
         return transactionMapper.toResponse(savedTransaction);
     }
 
+    @Transactional
     public TransactionResponse updateDescription(
             Long transactionId,
             String newDescription,
             User loggedUser) {
 
         Transaction existingTransaction =
-                findEntityByIdAndUser(transactionId, loggedUser);
+                findEntityByIdAndUserForUpdate(transactionId, loggedUser);
 
         existingTransaction.updateDescription(newDescription);
 
-        Transaction updatedTransaction =
-                transactionRepository.save(existingTransaction);
-
-        return transactionMapper.toResponse(updatedTransaction);
+        return transactionMapper.toResponse(existingTransaction);
     }
 
     @Transactional
@@ -228,14 +251,16 @@ public class TransactionService {
             Long transactionId,
             User loggedUser) {
 
-        Transaction transaction =
-                findEntityByIdAndUser(transactionId, loggedUser);
+        Long accountId = transactionRepository.findAccountIdById(transactionId)
+                .orElseThrow(() -> new EntityNotFoundException("Transaction not found"));
 
-        Account account =
-                accountService.findEntityByIdAndUserForUpdate(
-                        transaction.getAccount().getId(),
-                        loggedUser
-                );
+        Account account = accountService.findEntityByIdAndUserForUpdate(accountId, loggedUser);
+
+        Transaction transaction = findEntityByIdAndUserForUpdate(transactionId, loggedUser);
+
+        if (transaction.getTransactionStatus() == TransactionStatus.CANCELLED) {
+            return transactionMapper.toResponse(transaction);
+        }
 
         transaction.cancel();
 
@@ -245,8 +270,7 @@ public class TransactionService {
             account.debit(transaction.getAmount());
         }
 
-        Transaction cancelledTransaction =
-                transactionRepository.save(transaction);
+        Transaction cancelledTransaction = transactionRepository.save(transaction);
 
         return transactionMapper.toResponse(cancelledTransaction);
     }

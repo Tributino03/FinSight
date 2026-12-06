@@ -1,32 +1,43 @@
 package dev.Tributino.FinSight.repository;
 
-import dev.Tributino.FinSight.domain.Account;
-import dev.Tributino.FinSight.domain.Category;
+
 import dev.Tributino.FinSight.domain.Transaction;
 import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.enums.TransactionType;
+import jakarta.persistence.LockModeType;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.Pageable;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
 import java.time.LocalDateTime;
-import java.util.List;
+import java.util.Optional;
 
 public interface TransactionRepository extends JpaRepository<Transaction, Long> {
 
     @Query("SELECT t FROM Transaction t WHERE t.account.user = :user")
-    List<Transaction> findAllByUser(@Param("user") User user);
+    Page<Transaction> findAllByUser(@Param("user") User user, Pageable pageable);
 
-    List<Transaction> findByAccountId(Long accountId);
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("SELECT t FROM Transaction t WHERE t.id = :id")
+    Optional<Transaction> findByIdForUpdate(@Param("id") Long id);
 
-    List<Transaction> findByCategoryId(Long categoryId);
+    @Query("SELECT t.account.id FROM Transaction t WHERE t.id = :id")
+    Optional<Long> findAccountIdById(@Param("id") Long id);
 
-    List<Transaction> findByTransactionTypeAndAccount_UserId(TransactionType transactionType, Long userId);
+    Page<Transaction> findByAccountId(Long accountId, Pageable pageable);
 
-    List<Transaction> findByAccountIdAndTransactionDateBetween(
+    Page<Transaction> findByCategoryId(Long categoryId, Pageable pageable);
+
+    Page<Transaction> findByTransactionTypeAndAccount_UserId(TransactionType transactionType, Long userId, Pageable pageable);
+
+    Page<Transaction> findByAccountIdAndTransactionDateBetween(
             Long accountId,
             LocalDateTime startDate,
-            LocalDateTime endDate
+            LocalDateTime endDate,
+            Pageable pageable
     );
 
 }
