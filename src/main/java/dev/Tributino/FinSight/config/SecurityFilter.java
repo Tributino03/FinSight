@@ -1,6 +1,7 @@
 package dev.Tributino.FinSight.config;
 
 import com.auth0.jwt.interfaces.DecodedJWT;
+import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.repository.UserRepository;
 import dev.Tributino.FinSight.service.TokenBlacklistService;
 import dev.Tributino.FinSight.service.TokenService;
@@ -52,7 +53,8 @@ public class SecurityFilter extends OncePerRequestFilter {
 
                 if (email != null && !email.isBlank()) {
                     userRepository.findByEmail(email)
-                            .filter(user -> user.isEnabled())
+                            .filter(User::isEnabled)
+                            .filter(user -> isTokenVersionValid(jwt, user))
                             .ifPresent(user -> {
                                 var authentication = new UsernamePasswordAuthenticationToken(
                                         user, null, user.getAuthorities()
@@ -68,6 +70,12 @@ public class SecurityFilter extends OncePerRequestFilter {
 
         filterChain.doFilter(request, response);
     }
+
+    private boolean isTokenVersionValid(DecodedJWT jwt, User user) {
+        Integer tokenVersion = jwt.getClaim("tokenVersion").asInt();
+        return tokenVersion != null && tokenVersion == user.getTokenVersion();
+    }
+
 
     private String recoverToken(HttpServletRequest request) {
         String authHeader = request.getHeader("Authorization");
