@@ -9,6 +9,9 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.MethodSource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.ArgumentCaptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -43,6 +46,7 @@ import java.util.List;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
@@ -68,6 +72,7 @@ class PasswordResetControllerIT {
     private static final String FORGOT_ENDPOINT = "/api/password/forgot";
     private static final String RESET_ENDPOINT = "/api/password/reset";
     private static final String LOGIN_ENDPOINT = "/api/auth/login";
+    private static final String CURRENT_USER_ENDPOINT = "/api/users/me";
     private static final String GENERIC_FORGOT_MESSAGE =
             "If the email is registered, you will receive password reset instructions shortly.";
 
@@ -164,6 +169,10 @@ class PasswordResetControllerIT {
         userRepository.deleteAllInBatch();
     }
 
+    static Stream<String> invalidPasswords() {
+        return Stream.of("Abc@123", "a".repeat(73), "é".repeat(40));
+    }
+
     private User persistEnabledUser(String email, String rawPassword) {
         User user = new User("Gustavo", email, passwordEncoder.encode(rawPassword));
         return userRepository.save(user);
@@ -177,6 +186,28 @@ class PasswordResetControllerIT {
                 eq(Duration.ofMinutes(15))
         );
         return tokenCaptor.getValue();
+    }
+
+    private String loginAndGetJwt(String email, String password) throws Exception {
+        MvcResult result = mockMvc.perform(post(LOGIN_ENDPOINT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(loginJson(email, password)))
+                .andExpect(status().isOk())
+                .andReturn();
+        return extractJwtFromLoginResponse(result.getResponse().getContentAsString());
+    }
+
+    private void completePasswordReset(String email, String newPassword) throws Exception {
+        mockMvc.perform(post(FORGOT_ENDPOINT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(forgotJson(email)))
+                .andExpect(status().isOk());
+        String rawToken = captureSentRawToken(email);
+
+        mockMvc.perform(post(RESET_ENDPOINT)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(resetJson(rawToken, newPassword)))
+                .andExpect(status().isNoContent());
     }
 
     private static String sha256Hex(String raw) throws Exception {
@@ -304,22 +335,23 @@ class PasswordResetControllerIT {
         }
 
         @Test
-        @DisplayName("Should return 400 for empty body, blank email or invalid email format")
-        void returns400ForInvalidPayloads() throws Exception {
-            // Body vazio
+        @DisplayName("Should return 400 and send no email for an empty body")
+        void returns400ForEmptyBody() throws Exception {
             mockMvc.perform(post(FORGOT_ENDPOINT)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(""))
                     .andExpect(status().isBadRequest());
 
-            mockMvc.perform(post(FORGOT_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(forgotJson("   ")))
-                    .andExpect(status().isBadRequest());
+            verifyNoInteractions(emailService);
+        }
 
+        @ParameterizedTest(name = "email \"{0}\"")
+        @ValueSource(strings = {"   ", "email-invalido"})
+        @DisplayName("Should return 400 and send no email for blank or malformed email")
+        void returns400ForBlankOrMalformedEmail(String email) throws Exception {
             mockMvc.perform(post(FORGOT_ENDPOINT)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(forgotJson("email-invalido")))
+                            .content(forgotJson(email)))
                     .andExpect(status().isBadRequest());
 
             verifyNoInteractions(emailService);
@@ -403,17 +435,7 @@ class PasswordResetControllerIT {
         void completesFullPasswordResetAndVerifiesLoginWithNewAndOldPasswords() throws Exception {
             persistEnabledUser(USER_EMAIL, INITIAL_PASSWORD);
 
-            mockMvc.perform(post(FORGOT_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(forgotJson(USER_EMAIL)))
-                    .andExpect(status().isOk());
-
-            String rawToken = captureSentRawToken(USER_EMAIL);
-
-            mockMvc.perform(post(RESET_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(resetJson(rawToken, NEW_PASSWORD)))
-                    .andExpect(status().isNoContent());
+            completePasswordReset(USER_EMAIL, NEW_PASSWORD);
 
             mockMvc.perform(post(LOGIN_ENDPOINT)
                             .contentType(MediaType.APPLICATION_JSON)
@@ -439,16 +461,7 @@ class PasswordResetControllerIT {
             );
             passwordResetTokenRepository.save(extraToken);
 
-            mockMvc.perform(post(FORGOT_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(forgotJson(USER_EMAIL)))
-                    .andExpect(status().isOk());
-            String rawToken = captureSentRawToken(USER_EMAIL);
-
-            mockMvc.perform(post(RESET_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(resetJson(rawToken, NEW_PASSWORD)))
-                    .andExpect(status().isNoContent());
+            completePasswordReset(USER_EMAIL, NEW_PASSWORD);
 
             List<PasswordResetToken> userTokens = passwordResetTokenRepository.findAll();
             assertThat(userTokens).isNotEmpty();
@@ -509,7 +522,6 @@ class PasswordResetControllerIT {
                     .andExpect(status().isOk());
             String rawToken = captureSentRawToken(USER_EMAIL);
 
-            // Avança o relógio além dos 15 minutos de TTL
             mutableClock.advance(Duration.ofMinutes(16));
 
             mockMvc.perform(post(RESET_ENDPOINT)
@@ -570,34 +582,32 @@ class PasswordResetControllerIT {
         }
 
         @Test
-        @DisplayName("Should return 400 for blank or missing token and invalid password lengths/byte sizes")
-        void returns400ForInvalidTokenOrPasswordConstraints() throws Exception {
-            // Token em branco
+        @DisplayName("Should return 400 for a blank token")
+        void returns400ForBlankToken() throws Exception {
             mockMvc.perform(post(RESET_ENDPOINT)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(resetJson("   ", NEW_PASSWORD)))
                     .andExpect(status().isBadRequest());
+        }
 
+        @Test
+        @DisplayName("Should return 400 when the token field is missing")
+        void returns400ForMissingToken() throws Exception {
             mockMvc.perform(post(RESET_ENDPOINT)
                             .contentType(MediaType.APPLICATION_JSON)
                             .content("""
                                     {"newPassword": "%s"}
                                     """.formatted(NEW_PASSWORD)))
                     .andExpect(status().isBadRequest());
+        }
 
+        @ParameterizedTest(name = "invalid password #{index}")
+        @MethodSource("dev.Tributino.FinSight.controller.PasswordResetControllerIT#invalidPasswords")
+        @DisplayName("Should return 400 for passwords that are too short, too long or exceed the byte limit")
+        void returns400ForInvalidPasswordConstraints(String invalidPassword) throws Exception {
             mockMvc.perform(post(RESET_ENDPOINT)
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(resetJson("some-valid-looking-token", "Abc@123")))
-                    .andExpect(status().isBadRequest());
-
-            mockMvc.perform(post(RESET_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(resetJson("some-valid-looking-token", "a".repeat(73))))
-                    .andExpect(status().isBadRequest());
-
-            mockMvc.perform(post(RESET_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(resetJson("some-valid-looking-token", "é".repeat(40))))
+                            .content(resetJson("some-valid-looking-token", invalidPassword)))
                     .andExpect(status().isBadRequest());
         }
 
@@ -617,33 +627,35 @@ class PasswordResetControllerIT {
                     .doesNotContain("stackTrace")
                     .doesNotContain("java.lang");
         }
+    }
+
+    @Nested
+    @DisplayName("Session invalidation after password reset")
+    class SessionInvalidationAfterReset {
 
         @Test
-        @DisplayName("Previous JWT remains valid after password reset until tokensValidAfter is implemented")
-        void oldJwtRemainsValidAfterPasswordResetUntilTokensValidAfterIsImplemented() throws Exception {
+        @DisplayName("Previous JWT must be rejected with 401")
+        void oldJwtIsRejected() throws Exception {
+            persistEnabledUser(USER_EMAIL, INITIAL_PASSWORD);
+            String oldJwt = loginAndGetJwt(USER_EMAIL, INITIAL_PASSWORD);
+
+            completePasswordReset(USER_EMAIL, NEW_PASSWORD);
+
+            mockMvc.perform(get(CURRENT_USER_ENDPOINT)
+                            .header("Authorization", "Bearer " + oldJwt))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("JWT issued by a login with the new password must be accepted with 200")
+        void newJwtIsAccepted() throws Exception {
             persistEnabledUser(USER_EMAIL, INITIAL_PASSWORD);
 
-            MvcResult loginResult = mockMvc.perform(post(LOGIN_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(loginJson(USER_EMAIL, INITIAL_PASSWORD)))
-                    .andExpect(status().isOk())
-                    .andReturn();
+            completePasswordReset(USER_EMAIL, NEW_PASSWORD);
+            String newJwt = loginAndGetJwt(USER_EMAIL, NEW_PASSWORD);
 
-            String oldJwt = extractJwtFromLoginResponse(loginResult.getResponse().getContentAsString());
-
-            mockMvc.perform(post(FORGOT_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(forgotJson(USER_EMAIL)))
-                    .andExpect(status().isOk());
-            String rawToken = captureSentRawToken(USER_EMAIL);
-
-            mockMvc.perform(post(RESET_ENDPOINT)
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(resetJson(rawToken, NEW_PASSWORD)))
-                    .andExpect(status().isNoContent());
-
-            mockMvc.perform(get("/api/users/me")
-                            .header("Authorization", "Bearer " + oldJwt))
+            mockMvc.perform(get(CURRENT_USER_ENDPOINT)
+                            .header("Authorization", "Bearer " + newJwt))
                     .andExpect(status().isOk());
         }
     }
