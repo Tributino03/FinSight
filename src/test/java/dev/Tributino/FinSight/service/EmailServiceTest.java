@@ -8,6 +8,7 @@ import jakarta.mail.internet.InternetAddress;
 import jakarta.mail.internet.MimeMessage;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
@@ -146,5 +147,132 @@ class EmailServiceTest {
                 .contains("Password reset email dispatched to ***")
                 .doesNotContain("a@x.com")
                 .doesNotContain(RAW_TOKEN);
+    }
+
+    @Nested
+    @DisplayName("sendWelcomeEmail")
+    class WelcomeEmail {
+
+        @Test
+        @DisplayName("Should send to the recipient with the expected sender, subject and the user's name")
+        void sendsWelcomeWithExpectedHeadersAndName() throws Exception {
+            emailService.sendWelcomeEmail("joao@x.com", "João");
+
+            ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mailSender).send(captor.capture());
+            MimeMessage sent = captor.getValue();
+
+            assertThat(sent.getFrom())
+                    .extracting(address -> ((InternetAddress) address).getAddress())
+                    .containsExactly(FROM_ADDRESS);
+            assertThat(sent.getRecipients(Message.RecipientType.TO))
+                    .extracting(address -> ((InternetAddress) address).getAddress())
+                    .containsExactly("joao@x.com");
+            assertThat(sent.getSubject()).isEqualTo("FinSight — Bem-vindo(a)");
+
+            ExtractedContent content = extractContent(sent);
+            assertThat(content.plainText()).contains("João");
+            assertThat(content.html()).contains("Jo&atilde;o");
+        }
+
+        @Test
+        @DisplayName("Should HTML-escape the user-controlled name in the HTML body")
+        void escapesNameInHtmlBody() throws Exception {
+            emailService.sendWelcomeEmail("joao@x.com", "<script>alert(1)</script>");
+
+            ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mailSender).send(captor.capture());
+
+            ExtractedContent content = extractContent(captor.getValue());
+            assertThat(content.html())
+                    .doesNotContain("<script>")
+                    .contains("&lt;script&gt;");
+        }
+
+        @Test
+        @DisplayName("Should log only the masked email when the message is sent")
+        void logsMaskedEmailOnSuccess(CapturedOutput output) {
+            emailService.sendWelcomeEmail("joao@x.com", "João");
+
+            assertThat(output.getOut())
+                    .contains("Sent welcome email to j***@x.com")
+                    .doesNotContain("joao@x.com");
+        }
+
+        @Test
+        @DisplayName("Should throw IllegalStateException and log the masked email when send fails")
+        void throwsWhenSendFails(CapturedOutput output) {
+            doThrow(new MailSendException("SMTP server unreachable"))
+                    .when(mailSender).send(any(MimeMessage.class));
+
+            assertThatThrownBy(() -> emailService.sendWelcomeEmail("joao@x.com", "João"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Could not send welcome email");
+
+            assertThat(output.getOut())
+                    .contains("Failed to send welcome email to j***@x.com")
+                    .doesNotContain("joao@x.com");
+        }
+    }
+
+    @Nested
+    @DisplayName("sendAccountAlreadyExistsEmail")
+    class AccountAlreadyExistsEmail {
+
+        @Test
+        @DisplayName("Should send to the owner with the expected sender and subject")
+        void sendsNoticeWithExpectedHeaders() throws Exception {
+            emailService.sendAccountAlreadyExistsEmail("joao@x.com");
+
+            ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mailSender).send(captor.capture());
+            MimeMessage sent = captor.getValue();
+
+            assertThat(sent.getFrom())
+                    .extracting(address -> ((InternetAddress) address).getAddress())
+                    .containsExactly(FROM_ADDRESS);
+            assertThat(sent.getRecipients(Message.RecipientType.TO))
+                    .extracting(address -> ((InternetAddress) address).getAddress())
+                    .containsExactly("joao@x.com");
+            assertThat(sent.getSubject()).isEqualTo("FinSight — Tentativa de cadastro com seu e-mail");
+        }
+
+        @Test
+        @DisplayName("Should point the owner to password recovery without including any link")
+        void pointsToPasswordRecoveryWithoutLinks() throws Exception {
+            emailService.sendAccountAlreadyExistsEmail("joao@x.com");
+
+            ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mailSender).send(captor.capture());
+
+            ExtractedContent content = extractContent(captor.getValue());
+            assertThat(content.plainText()).contains("Esqueci minha senha").doesNotContain("http");
+            assertThat(content.html()).contains("Esqueci minha senha").doesNotContain("http");
+        }
+
+        @Test
+        @DisplayName("Should log only the masked email when the message is sent")
+        void logsMaskedEmailOnSuccess(CapturedOutput output) {
+            emailService.sendAccountAlreadyExistsEmail("joao@x.com");
+
+            assertThat(output.getOut())
+                    .contains("Sent account-already-exists email to j***@x.com")
+                    .doesNotContain("joao@x.com");
+        }
+
+        @Test
+        @DisplayName("Should throw IllegalStateException and log the masked email when send fails")
+        void throwsWhenSendFails(CapturedOutput output) {
+            doThrow(new MailSendException("SMTP server unreachable"))
+                    .when(mailSender).send(any(MimeMessage.class));
+
+            assertThatThrownBy(() -> emailService.sendAccountAlreadyExistsEmail("joao@x.com"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Could not send account-already-exists email");
+
+            assertThat(output.getOut())
+                    .contains("Failed to send account-already-exists email to j***@x.com")
+                    .doesNotContain("joao@x.com");
+        }
     }
 }

@@ -8,7 +8,9 @@ import org.springframework.beans.factory.annotation.Value;
 import org.springframework.mail.MailException;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.mail.javamail.MimeMessageHelper;
+import org.springframework.scheduling.annotation.Async;
 import org.springframework.stereotype.Service;
+import org.springframework.web.util.HtmlUtils;
 import org.springframework.web.util.UriComponentsBuilder;
 
 import java.nio.charset.StandardCharsets;
@@ -92,6 +94,72 @@ public class EmailService {
                     </p>
                 </div>
                 """.formatted(expiresInMinutes, resetLink);
+    }
+
+    @Async
+    public void sendWelcomeEmail(String toEmail, String name) {
+        String plainText = """
+            Olá, %s!
+
+            Sua conta FinSight foi criada com sucesso.
+            Você já pode entrar com o e-mail e a senha que cadastrou.
+            """.formatted(name);
+
+        String htmlBody = """
+            <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
+                <h2>Bem-vindo(a) ao FinSight</h2>
+                <p>Olá, <strong>%s</strong>!</p>
+                <p>Sua conta foi criada com sucesso. Você já pode entrar com o e-mail e a senha que cadastrou.</p>
+            </div>
+            """.formatted(HtmlUtils.htmlEscape(name));
+
+        deliver(toEmail, "FinSight — Bem-vindo(a)", plainText, htmlBody, "welcome email");
+    }
+
+    @Async
+    public void sendAccountAlreadyExistsEmail(String toEmail) {
+        String plainText = """
+            Alguém tentou criar uma conta FinSight com este e-mail, mas ele já está cadastrado.
+
+            Se foi você, use a opção "Esqueci minha senha" na tela de login.
+            Se não foi você, ignore este e-mail. Nenhuma alteração foi feita na sua conta.
+            """;
+
+        String htmlBody = """
+            <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
+                <h2>Tentativa de cadastro</h2>
+                <p>Alguém tentou criar uma conta <strong>FinSight</strong> com este e-mail, mas ele já está cadastrado.</p>
+                <p>Se foi você, use a opção <strong>"Esqueci minha senha"</strong> na tela de login.</p>
+                <p style="font-size: 12px; color: #6b7280;">
+                    Se não foi você, ignore este e-mail. Nenhuma alteração foi feita na sua conta.
+                </p>
+            </div>
+            """;
+
+        deliver(toEmail, "FinSight — Tentativa de cadastro com seu e-mail", plainText, htmlBody,
+                "account-already-exists email");
+    }
+
+    private void deliver(String toEmail, String subject, String plainText, String htmlBody, String description) {
+        try {
+            MimeMessage message = mailSender.createMimeMessage();
+            MimeMessageHelper helper = new MimeMessageHelper(
+                    message,
+                    MimeMessageHelper.MULTIPART_MODE_MIXED_RELATED,
+                    StandardCharsets.UTF_8.name()
+            );
+
+            helper.setFrom(fromAddress);
+            helper.setTo(toEmail);
+            helper.setSubject(subject);
+            helper.setText(plainText, htmlBody);
+
+            mailSender.send(message);
+            log.info("Sent {} to {}", description, maskEmail(toEmail));
+        } catch (MessagingException | MailException ex) {
+            log.error("Failed to send {} to {}", description, maskEmail(toEmail), ex);
+            throw new IllegalStateException("Could not send " + description, ex);
+        }
     }
 
     private String maskEmail(String email) {
