@@ -7,6 +7,9 @@ import dev.Tributino.FinSight.dto.user.UserResponse;
 import dev.Tributino.FinSight.mapper.UserMapper;
 import dev.Tributino.FinSight.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -16,55 +19,49 @@ import java.util.Locale;
 @Service
 public class UserService {
 
+    private static final Logger log = LoggerFactory.getLogger(UserService.class);
+
     private final UserRepository userRepository;
     private final PasswordEncoder passwordEncoder;
     private final UserMapper userMapper;
+    private final EmailService emailService;
 
     public UserService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
-            UserMapper userMapper
+            UserMapper userMapper,
+            EmailService emailService
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.userMapper = userMapper;
+        this.emailService = emailService;
     }
 
     @Transactional(readOnly = true)
     public UserResponse findById(Long id) {
-        return userMapper.toResponse(
-                this.findEntityById(id)
-        );
+        return userMapper.toResponse(this.findEntityById(id));
     }
 
-    @Transactional(readOnly = true)
     User findEntityById(Long id) {
         return userRepository.findById(id)
-                .orElseThrow(() ->
-                        new EntityNotFoundException("User not found")
-                );
+                .orElseThrow(() -> new EntityNotFoundException("User not found"));
     }
 
-    @Transactional
-    public UserResponse create(RegisterRequest request) {
+    public void register(RegisterRequest request) {
         String normalizedEmail = normalizeEmail(request.email());
+        String encodedPassword = passwordEncoder.encode(request.password());
 
-        validateEmailAvailability(normalizedEmail);
-
-        User newUser = new User(
-                request.name(),
-                normalizedEmail,
-                passwordEncoder.encode(request.password())
-        );
-
-        User savedUser = userRepository.save(newUser);
-
-        return userMapper.toResponse(savedUser);
+        if (userRepository.existsByEmail(normalizedEmail)
+                || !saveIfAbsent(request.name(), normalizedEmail, encodedPassword)) {
+            notifyAccountAlreadyExists(normalizedEmail);
+            return;
+        }
+        notifyWelcome(normalizedEmail, request.name());
     }
 
     @Transactional
     public UserResponse update(User loggedUser, UpdateUserRequest request) {
-
         if (request.name() != null && !request.name().isBlank()) {
             loggedUser.updateName(request.name());
         }
@@ -83,11 +80,28 @@ public class UserService {
         userRepository.delete(loggedUser);
     }
 
-    private void validateEmailAvailability(String normalizedEmail) {
-        if (normalizedEmail != null && userRepository.existsByEmail(normalizedEmail)) {
-            throw new IllegalArgumentException(
-                    "This email is already registered."
-            );
+    private boolean saveIfAbsent(String name, String email, String encodedPassword) {
+        try {
+            userRepository.saveAndFlush(new User(name, email, encodedPassword));
+            return true;
+        } catch (DataIntegrityViolationException ex) {
+            return false;
+        }
+    }
+
+    private void notifyWelcome(String email, String name) {
+        try {
+            emailService.sendWelcomeEmail(email, name);
+        } catch (RuntimeException ex) {
+            log.error("Failed to dispatch welcome email", ex);
+        }
+    }
+
+    private void notifyAccountAlreadyExists(String email) {
+        try {
+            emailService.sendAccountAlreadyExistsEmail(email);
+        } catch (RuntimeException ex) {
+            log.error("Failed to dispatch account-already-exists email", ex);
         }
     }
 
