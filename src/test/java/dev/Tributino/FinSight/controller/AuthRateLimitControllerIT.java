@@ -125,7 +125,7 @@ class AuthRateLimitControllerIT extends AbstractRateLimitIT {
         @DisplayName("Should return 429 with Retry-After after 10 attempts from the same IP")
         void blocksAfterTenAttemptsFromSameIp() throws Exception {
             for (int i = 1; i <= 10; i++) {
-                register("novo" + i + "@finsight.dev", "10.0.7.1").andExpect(status().isCreated());
+                register("novo" + i + "@finsight.dev", "10.0.7.1").andExpect(status().isAccepted());
             }
 
             register("novo11@finsight.dev", "10.0.7.1")
@@ -139,19 +139,18 @@ class AuthRateLimitControllerIT extends AbstractRateLimitIT {
         @DisplayName("Should block by IP across different emails without affecting other IPs")
         void ipLimitDoesNotAffectOtherIps() throws Exception {
             for (int i = 1; i <= 10; i++) {
-                register("bot" + i + "@finsight.dev", "10.0.8.1").andExpect(status().isCreated());
+                register("bot" + i + "@finsight.dev", "10.0.8.1").andExpect(status().isAccepted());
             }
 
             register("bot11@finsight.dev", "10.0.8.1").andExpect(status().isTooManyRequests());
-            register("humano@finsight.dev", "10.0.8.2").andExpect(status().isCreated());
+            register("humano@finsight.dev", "10.0.8.2").andExpect(status().isAccepted());
         }
 
         @Test
-        @DisplayName("Should also count attempts that fail (e.g. duplicated email)")
-        void countsFailedAttemptsToo() throws Exception {
-            register("dup@finsight.dev", "10.0.9.1").andExpect(status().isCreated());
-            for (int i = 0; i < 9; i++) {
-                register("dup@finsight.dev", "10.0.9.1").andExpect(status().isBadRequest());
+        @DisplayName("Should count every attempt regardless of the email being new or already registered")
+        void countsEveryAttempt() throws Exception {
+            for (int i = 0; i < 10; i++) {
+                register("dup@finsight.dev", "10.0.9.1").andExpect(status().isAccepted());
             }
 
             register("dup@finsight.dev", "10.0.9.1").andExpect(status().isTooManyRequests());
@@ -160,8 +159,8 @@ class AuthRateLimitControllerIT extends AbstractRateLimitIT {
 
     private ResultActions register(String email, String ip) throws Exception {
         return send(REGISTER_ENDPOINT, ip, """
-            {"name": "Fulano", "email": "%s", "password": "Senha@2026"}
-            """.formatted(email));
+                {"name": "Fulano", "email": "%s", "password": "Senha@2026"}
+                """.formatted(email));
     }
 
     private ResultActions login(String email, String ip) throws Exception {
