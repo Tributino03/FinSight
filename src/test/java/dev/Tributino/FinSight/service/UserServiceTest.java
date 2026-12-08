@@ -180,26 +180,61 @@ class UserServiceTest {
     @DisplayName("update")
     class Update {
 
+        @BeforeEach
+        void stubSave() {
+            lenient().when(userRepository.save(user)).thenReturn(user);
+        }
+
         @Test
-        @DisplayName("should update both name and password when both are provided")
+        @DisplayName("should update name and password and revoke all tokens when both are provided")
         void shouldUpdateNameAndPasswordWhenProvided() {
             UpdateUserRequest request = new UpdateUserRequest("Updated Name", "newPassword");
             UserResponse response = mock(UserResponse.class);
 
             when(passwordEncoder.encode("newPassword")).thenReturn("hashedNewPassword");
-            when(userRepository.save(user)).thenReturn(user);
             when(userMapper.toResponse(user)).thenReturn(response);
 
             UserResponse result = userService.update(user, request);
 
-            assertThat(result).isNotNull().isEqualTo(response);
+            assertThat(result).isSameAs(response);
             verify(user).updateName("Updated Name");
             verify(user).changePassword("hashedNewPassword");
+            verify(user).revokeAllTokens();
             verify(userRepository).save(user);
-            verify(userMapper).toResponse(user);
+        }
+
+        @Test
+        @DisplayName("should revoke all tokens when only the password changes")
+        void passwordChangeRevokesTokens() {
+            when(passwordEncoder.encode("newPassword")).thenReturn("hashed");
+
+            userService.update(user, new UpdateUserRequest(null, "newPassword"));
+
+            verify(user).changePassword("hashed");
+            verify(user).revokeAllTokens();
+            verify(user, never()).updateName(any());
+        }
+
+        @Test
+        @DisplayName("should NOT revoke tokens nor touch the encoder when only the name changes")
+        void nameOnlyKeepsSessions() {
+            userService.update(user, new UpdateUserRequest("Updated Name", null));
+
+            verify(user).updateName("Updated Name");
+            verify(user, never()).changePassword(any());
+            verify(user, never()).revokeAllTokens();
+            verifyNoInteractions(passwordEncoder);
+        }
+
+        @Test
+        @DisplayName("should ignore a blank password without revoking tokens")
+        void blankPasswordIsIgnored() {
+            userService.update(user, new UpdateUserRequest(null, "   "));
+
+            verify(user, never()).changePassword(any());
+            verify(user, never()).revokeAllTokens();
         }
     }
-
     @Nested
     @DisplayName("delete")
     class Delete {
