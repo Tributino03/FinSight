@@ -12,12 +12,16 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -138,26 +142,6 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("Should return 401 when credentials are invalid")
-    void shouldReturnUnauthorizedWhenCredentialsAreInvalid() {
-
-        BadCredentialsException exception =
-                new BadCredentialsException("Bad credentials");
-
-        ResponseEntity<ErrorResponse> response =
-                handler.handleBadCredentials(exception);
-
-        assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatusCode().value());
-        assertNotNull(response.getBody());
-        assertEquals(401, response.getBody().status());
-        assertEquals(
-                "Invalid email or password.",
-                response.getBody().message()
-        );
-        assertNotNull(response.getBody().timestamp());
-    }
-
-    @Test
     @DisplayName("Should return 409 when data integrity is violated")
     void shouldReturnConflictWhenDataIntegrityIsViolated() {
 
@@ -244,6 +228,24 @@ class GlobalExceptionHandlerTest {
                 response.getBody().message()
         );
         assertNotNull(response.getBody().timestamp());
+    }
+
+    @Test
+    @DisplayName("Should return the same generic 401 for any AuthenticationException, hiding the original message")
+    void shouldReturnGeneric401ForAnyAuthenticationException() {
+        for (AuthenticationException exception : List.of(
+                new BadCredentialsException("Usuário inexistente ou senha inválida"),
+                new DisabledException("User is disabled"),
+                new LockedException("User account is locked"))) {
+
+            ResponseEntity<ErrorResponse> response = handler.handleAuthentication(exception);
+
+            assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatusCode().value());
+            assertNotNull(response.getBody());
+            assertEquals(401, response.getBody().status());
+            assertEquals("Invalid email or password.", response.getBody().message());
+            assertNotNull(response.getBody().timestamp());
+        }
     }
 
     private MethodArgumentNotValidException createValidationException(
