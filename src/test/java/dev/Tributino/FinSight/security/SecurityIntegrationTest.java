@@ -1,19 +1,22 @@
 package dev.Tributino.FinSight.security;
 
 import com.auth0.jwt.JWT;
+import com.auth0.jwt.JWTCreator;
 import com.auth0.jwt.algorithms.Algorithm;
 import dev.Tributino.FinSight.config.TestcontainersConfig;
 import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.enums.Role;
 import dev.Tributino.FinSight.repository.UserRepository;
+import dev.Tributino.FinSight.service.TokenBlacklistService;
 import dev.Tributino.FinSight.service.TokenService;
 import org.junit.jupiter.api.DisplayName;
+import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
-import org.springframework.boot.testcontainers.service.connection.ServiceConnection;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
+import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
@@ -21,9 +24,6 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
-import org.testcontainers.junit.jupiter.Container;
-import org.testcontainers.junit.jupiter.Testcontainers;
-import org.testcontainers.postgresql.PostgreSQLContainer;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -31,7 +31,6 @@ import java.util.UUID;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
-import org.springframework.context.annotation.Import;
 
 @SpringBootTest
 @AutoConfigureMockMvc
@@ -42,132 +41,273 @@ class SecurityIntegrationTest {
 
     private static final String PROTECTED_URL = "/api/security-probe";
     private static final String ADMIN_URL = "/api/admin/security-probe";
+    private static final String ISSUER = "FinSight API";
 
-    @Container
-    @ServiceConnection
-    static PostgreSQLContainer postgres = new PostgreSQLContainer("postgres:16-alpine");
-
-    @Autowired
-    private MockMvc mockMvc;
-
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
-
-    @Autowired
-    private TokenService tokenService;
+    @Autowired private MockMvc mockMvc;
+    @Autowired private UserRepository userRepository;
+    @Autowired private PasswordEncoder passwordEncoder;
+    @Autowired private TokenService tokenService;
+    @Autowired private TokenBlacklistService blacklistService;
 
     @Value("${api.security.token.secret}")
     private String secret;
 
     @RestController
     static class SecurityProbeController {
-
         @GetMapping(PROTECTED_URL)
-        String protectedEndpoint() {
-            return "ok";
-        }
+        String protectedEndpoint() { return "ok"; }
 
         @GetMapping(ADMIN_URL)
-        String adminEndpoint() {
-            return "ok";
+        String adminEndpoint() { return "ok"; }
+    }
+
+    @Nested
+    @DisplayName("Authentication")
+    class Authentication {
+
+        @Test
+        @DisplayName("Token issued by TokenService authenticates an active user")
+        void activeUserWithValidTokenCanAccessProtectedEndpoint() throws Exception {
+            User user = saveUser(Role.USER, true);
+
+            perform(PROTECTED_URL, tokenService.generateToken(user)).andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("Control: a hand-built token with every claim is accepted (the helper is not the cause of the other 401s)")
+        void handBuiltValidTokenIsAccepted() throws Exception {
+            User user = saveUser(Role.USER, true);
+
+            perform(PROTECTED_URL, sign(validToken(user), secret)).andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("Expired token returns 401")
+        void expiredToken() throws Exception {
+            User user = saveUser(Role.USER, true);
+            String token = sign(validToken(user).withExpiresAt(Instant.now().minusSeconds(60)), secret);
+
+            perform(PROTECTED_URL, token).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("Malformed token returns 401")
+        void malformedToken() throws Exception {
+            perform(PROTECTED_URL, "isto.nao.e.um.jwt").andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("Token signed with another secret returns 401")
+        void tokenSignedWithAnotherSecret() throws Exception {
+            User user = saveUser(Role.USER, true);
+
+            perform(PROTECTED_URL, sign(validToken(user), "outra-chave-qualquer-com-tamanho-suficiente"))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("Token with a different issuer returns 401")
+        void tokenWithWrongIssuer() throws Exception {
+            User user = saveUser(Role.USER, true);
+
+            perform(PROTECTED_URL, sign(validToken(user).withIssuer("Other API"), secret))
+                    .andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("Token for a user that does not exist returns 401")
+        void tokenForUnknownUser() throws Exception {
+            String token = sign(JWT.create()
+                    .withIssuer(ISSUER)
+                    .withSubject("fantasma@finsight.test")
+                    .withJWTId(UUID.randomUUID().toString())
+                    .withClaim("tokenVersion", 0)
+                    .withExpiresAt(Instant.now().plusSeconds(3600)), secret);
+
+            perform(PROTECTED_URL, token).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("Request without Authorization header returns 401 with JSON body")
+        void requestWithoutToken() throws Exception {
+            mockMvc.perform(get(PROTECTED_URL))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+        }
+
+        @Test
+        @DisplayName("Non-Bearer scheme returns 401")
+        void nonBearerScheme() throws Exception {
+            User user = saveUser(Role.USER, true);
+
+            mockMvc.perform(get(PROTECTED_URL)
+                            .header("Authorization", "Basic " + tokenService.generateToken(user)))
+                    .andExpect(status().isUnauthorized());
         }
     }
 
-    @Test
-    @DisplayName("Active user with valid JWT accesses protected endpoint")
-    void activeUserWithValidTokenCanAccessProtectedEndpoint() throws Exception {
-        User user = saveUser(Role.USER, true);
+    @Nested
+    @DisplayName("tokenVersion")
+    class TokenVersion {
 
-        mockMvc.perform(get(PROTECTED_URL).header("Authorization", bearer(tokenService.generateToken(user))))
-                .andExpect(status().isOk());
+        @Test
+        @DisplayName("Token without the tokenVersion claim returns 401 (legacy tokens are rejected)")
+        void tokenWithoutTokenVersionClaim() throws Exception {
+            User user = saveUser(Role.USER, true);
+            String token = sign(JWT.create()
+                    .withIssuer(ISSUER)
+                    .withSubject(user.getEmail())
+                    .withJWTId(UUID.randomUUID().toString())
+                    .withExpiresAt(Instant.now().plusSeconds(3600)), secret);
+
+            perform(PROTECTED_URL, token).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("Token issued before revokeAllTokens() returns 401")
+        void staleTokenVersion() throws Exception {
+            User user = saveUser(Role.USER, true);
+            String oldToken = tokenService.generateToken(user);
+
+            user.revokeAllTokens();
+            userRepository.saveAndFlush(user);
+
+            perform(PROTECTED_URL, oldToken).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("Token with a version AHEAD of the user's returns 401 (comparison is equality, not >=)")
+        void tokenVersionAhead() throws Exception {
+            User user = saveUser(Role.USER, true);
+            String token = sign(validToken(user).withClaim("tokenVersion", user.getTokenVersion() + 1), secret);
+
+            perform(PROTECTED_URL, token).andExpect(status().isUnauthorized());
+        }
+
+        @Test
+        @DisplayName("Token issued AFTER revokeAllTokens() is accepted")
+        void freshTokenAfterRevocationIsAccepted() throws Exception {
+            User user = saveUser(Role.USER, true);
+            user.revokeAllTokens();
+            userRepository.saveAndFlush(user);
+
+            perform(PROTECTED_URL, tokenService.generateToken(user)).andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("Token revoked individually (blacklisted jti) returns 401")
+        void blacklistedJti() throws Exception {
+            User user = saveUser(Role.USER, true);
+            String jti = UUID.randomUUID().toString();
+            Instant exp = Instant.now().plusSeconds(3600);
+            blacklistService.revoke(jti, exp);
+
+            String token = sign(validToken(user).withJWTId(jti).withExpiresAt(exp), secret);
+
+            perform(PROTECTED_URL, token).andExpect(status().isUnauthorized());
+        }
     }
 
-    @Test
-    @DisplayName("A disabled user with a still valid JWT receives a 401 error.")
-    void disabledUserWithValidTokenReceives401() throws Exception {
-        User user = saveUser(Role.USER, false);
+    @Nested
+    @DisplayName("User status")
+    class UserStatus {
 
-        mockMvc.perform(get(PROTECTED_URL).header("Authorization", bearer(tokenService.generateToken(user))))
-                .andExpect(status().isUnauthorized())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+        @Test
+        @DisplayName("Disabled user with a still-valid JWT returns 401 with JSON body")
+        void disabledUser() throws Exception {
+            User user = saveUser(Role.USER, false);
+
+            mockMvc.perform(get(PROTECTED_URL).header("Authorization", bearer(tokenService.generateToken(user))))
+                    .andExpect(status().isUnauthorized())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+        }
+
+        @Test
+        @DisplayName("RED until User.disable() bumps tokenVersion: a token issued before disable/enable stays invalid")
+        void tokenIssuedBeforeDisableStaysInvalidAfterReEnable() throws Exception {
+            User user = saveUser(Role.USER, true);
+            String oldToken = tokenService.generateToken(user);
+
+            user.disable();
+            userRepository.saveAndFlush(user);
+            user.enable();
+            userRepository.saveAndFlush(user);
+
+            perform(PROTECTED_URL, oldToken).andExpect(status().isUnauthorized());
+        }
     }
 
-    @Test
-    @DisplayName("Expired token does not authenticate the user")
-    void expiredTokenDoesNotAuthenticate() throws Exception {
-        User user = saveUser(Role.USER, true);
-        String expired = buildToken(secret, user.getEmail(), Instant.now().minusSeconds(60));
+    @Nested
+    @DisplayName("Authorization")
+    class AuthorizationRules {
 
-        mockMvc.perform(get(PROTECTED_URL).header("Authorization", bearer(expired)))
-                .andExpect(status().isUnauthorized());
+        @Test
+        @DisplayName("USER role gets 403 with JSON body on /api/admin/**")
+        void userRoleOnAdminEndpoint() throws Exception {
+            User user = saveUser(Role.USER, true);
+
+            mockMvc.perform(get(ADMIN_URL).header("Authorization", bearer(tokenService.generateToken(user))))
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
+        }
+
+        @Test
+        @DisplayName("ADMIN role accesses /api/admin/**")
+        void adminRoleOnAdminEndpoint() throws Exception {
+            User admin = saveUser(Role.ADMIN, true);
+
+            perform(ADMIN_URL, tokenService.generateToken(admin)).andExpect(status().isOk());
+        }
+
+        @Test
+        @DisplayName("Admin demoted to USER loses access immediately, even with the old token (role is read from the DB, not the JWT)")
+        void demotedAdminLosesAccess() throws Exception {
+            User admin = saveUser(Role.ADMIN, true);
+            String token = tokenService.generateToken(admin);
+            perform(ADMIN_URL, token).andExpect(status().isOk());
+
+            admin.changeRole(Role.USER);
+            userRepository.saveAndFlush(admin);
+
+            perform(ADMIN_URL, token).andExpect(status().isForbidden());
+        }
+
+        @Test
+        @DisplayName("Disabled ADMIN gets 401, not 200, on /api/admin/**")
+        void disabledAdmin() throws Exception {
+            User admin = saveUser(Role.ADMIN, false);
+
+            perform(ADMIN_URL, tokenService.generateToken(admin)).andExpect(status().isUnauthorized());
+        }
     }
 
-    @Test
-    @DisplayName("Malformed token fails to authenticate user")
-    void malformedTokenDoesNotAuthenticate() throws Exception {
-        mockMvc.perform(get(PROTECTED_URL).header("Authorization", bearer("isto.nao.e.um.jwt")))
-                .andExpect(status().isUnauthorized());
-    }
+    // ---------- helpers ----------
 
-    @Test
-    @DisplayName("A token signed with a different key does not authenticate the user.")
-    void tokenSignedWithAnotherSecretDoesNotAuthenticate() throws Exception {
-        User user = saveUser(Role.USER, true);
-        String forged = buildToken("outra-chave-qualquer", user.getEmail(), Instant.now().plusSeconds(3600));
-
-        mockMvc.perform(get(PROTECTED_URL).header("Authorization", bearer(forged)))
-                .andExpect(status().isUnauthorized());
-    }
-
-    @Test
-    @DisplayName("Request without token receives 401")
-    void requestWithoutTokenReceives401() throws Exception {
-        mockMvc.perform(get(PROTECTED_URL))
-                .andExpect(status().isUnauthorized())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
-    }
-
-    @Test
-    @DisplayName("Active user with USER role receives 403 error in /api/admin/**")
-    void userRoleReceives403OnAdminEndpoint() throws Exception {
-        User user = saveUser(Role.USER, true);
-
-        mockMvc.perform(get(ADMIN_URL).header("Authorization", bearer(tokenService.generateToken(user))))
-                .andExpect(status().isForbidden())
-                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON));
-    }
-
-    @Test
-    @DisplayName("Active user with ADMIN role accesses /api/admin/**")
-    void adminRoleCanAccessAdminEndpoint() throws Exception {
-        User admin = saveUser(Role.ADMIN, true);
-
-        mockMvc.perform(get(ADMIN_URL).header("Authorization", bearer(tokenService.generateToken(admin))))
-                .andExpect(status().isOk());
+    private org.springframework.test.web.servlet.ResultActions perform(String url, String token) throws Exception {
+        return mockMvc.perform(get(url).header("Authorization", bearer(token)));
     }
 
     private User saveUser(Role role, boolean enabled) {
-        String email = "user-" + UUID.randomUUID() + "@finsight.test";
-
-        User user = new User("Test User", email, passwordEncoder.encode("123456"));
+        User user = new User("Test User", "user-" + UUID.randomUUID() + "@finsight.test",
+                passwordEncoder.encode("123456"));
         user.changeRole(role);
-
         if (!enabled) {
             user.disable();
         }
-
-        return userRepository.save(user);
+        return userRepository.saveAndFlush(user);
     }
 
-    private String buildToken(String signingSecret, String subject, Instant expiresAt) {
+    private JWTCreator.Builder validToken(User user) {
         return JWT.create()
-                .withIssuer("FinSight API")
-                .withSubject(subject)
-                .withExpiresAt(expiresAt)
-                .sign(Algorithm.HMAC256(signingSecret));
+                .withIssuer(ISSUER)
+                .withSubject(user.getEmail())
+                .withJWTId(UUID.randomUUID().toString())
+                .withClaim("tokenVersion", user.getTokenVersion())
+                .withExpiresAt(Instant.now().plusSeconds(3600));
+    }
+
+    private String sign(JWTCreator.Builder builder, String signingSecret) {
+        return builder.sign(Algorithm.HMAC256(signingSecret));
     }
 
     private String bearer(String token) {
