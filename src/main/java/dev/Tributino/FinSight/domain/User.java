@@ -102,7 +102,10 @@ public class User implements UserDetails {
     }
 
     public void disable() {
-        this.enabled = false;
+        if (this.enabled) {
+            this.enabled = false;
+            this.tokenVersion++;
+        }
     }
 
 

@@ -115,4 +115,16 @@ class UserTest {
             assertEquals("User password is required.", ex.getMessage());
         }
     }
+
+    @Test
+    @DisplayName("Disabling an enabled user revokes all issued tokens, and disabling twice bumps only once")
+    void disableRevokesTokensOnce() {
+        User user = new User("Gustavo", "gustavo@email.com", "secret123");
+
+        user.disable();
+        user.disable();
+
+        assertFalse(user.isEnabled());
+        assertEquals(1, user.getTokenVersion());
+    }
 }
