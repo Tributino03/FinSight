@@ -157,19 +157,36 @@ class TransactionServiceTest {
     class FindByCategoryId {
 
         @Test
-        @DisplayName("should return transactions when category access is allowed")
+        @DisplayName("should query by category AND logged user id when category access is allowed")
         void shouldReturnTransactionsWhenCategoryBelongsToUser() {
             TransactionResponse response = mock(TransactionResponse.class);
 
             when(categoryService.findEntityByIdAndUser(5L, owner)).thenReturn(ownerCategory);
-            when(transactionRepository.findByCategoryId(5L, pageable)).thenReturn(new PageImpl<>(List.of(ownerTransaction)));
+            when(transactionRepository.findByCategoryIdAndAccount_UserId(5L, 1L, pageable))
+                    .thenReturn(new PageImpl<>(List.of(ownerTransaction)));
             when(transactionMapper.toResponse(ownerTransaction)).thenReturn(response);
 
             List<TransactionResponse> result = transactionService.findByCategoryId(5L, owner, pageable);
 
             assertThat(result).hasSize(1).contains(response);
             verify(categoryService).findEntityByIdAndUser(5L, owner);
-            verify(transactionRepository).findByCategoryId(5L, pageable);
+            verify(transactionRepository).findByCategoryIdAndAccount_UserId(5L, 1L, pageable);
+        }
+
+        @Test
+        @DisplayName("should scope a shared (system) category to the caller, using the caller's id and not another user's")
+        void shouldScopeSystemCategoryToCaller() {
+            Category systemCategory = mock(Category.class);
+            when(categoryService.findEntityByIdAndUser(5L, attacker)).thenReturn(systemCategory);
+            when(transactionRepository.findByCategoryIdAndAccount_UserId(5L, 2L, pageable))
+                    .thenReturn(new PageImpl<>(List.of()));
+
+            List<TransactionResponse> result = transactionService.findByCategoryId(5L, attacker, pageable);
+
+            assertThat(result).isEmpty();
+            verify(transactionRepository).findByCategoryIdAndAccount_UserId(5L, 2L, pageable);
+            verify(transactionRepository, never())
+                    .findByCategoryIdAndAccount_UserId(eq(5L), eq(1L), any());
         }
 
         @Test
@@ -182,7 +199,7 @@ class TransactionServiceTest {
                     .isInstanceOf(AccessDeniedException.class)
                     .hasMessage("Access denied: This category belongs to another user.");
 
-            verify(transactionRepository, never()).findByCategoryId(5L, pageable);
+            verifyNoInteractions(transactionRepository);
         }
     }
 

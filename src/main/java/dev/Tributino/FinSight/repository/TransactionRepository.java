@@ -29,7 +29,7 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
 
     Page<Transaction> findByAccountId(Long accountId, Pageable pageable);
 
-    Page<Transaction> findByCategoryId(Long categoryId, Pageable pageable);
+    Page<Transaction> findByCategoryIdAndAccount_UserId(Long categoryId, Long userId, Pageable pageable);
 
     Page<Transaction> findByTransactionTypeAndAccount_UserId(TransactionType transactionType, Long userId, Pageable pageable);
 

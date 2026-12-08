@@ -133,7 +133,7 @@ public class TransactionService {
         categoryService.findEntityByIdAndUser(categoryId, loggedUser);
 
         return transactionRepository
-                .findByCategoryId(categoryId, pageable)
+                .findByCategoryIdAndAccount_UserId(categoryId, loggedUser.getId(), pageable)
                 .stream()
                 .map(transactionMapper::toResponse)
                 .toList();
