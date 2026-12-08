@@ -8,17 +8,23 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
-import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.annotation.Transactional;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.Assertions.catchThrowable;
 
 @SpringBootTest
 @ActiveProfiles("test")
@@ -26,80 +32,115 @@ import static org.assertj.core.api.Assertions.assertThatThrownBy;
 @Transactional
 class AuthServiceIT {
 
-    @Autowired
-    private AuthService authService;
+    private static final String EMAIL = "test@gmail.com";
+    private static final String PASSWORD = "123456";
 
-    @Autowired
-    private UserRepository userRepository;
-
-    @Autowired
-    private TokenService tokenService;
-
-    @Autowired
-    private TokenBlacklistService blacklistService;
-
-    @Autowired
-    private AuthenticationManager authenticationManager;
-
-    @Autowired
-    private PasswordEncoder passwordEncoder;
+    @Autowired private AuthService authService;
+    @Autowired private UserRepository userRepository;
+    @Autowired private TokenService tokenService;
+    @Autowired private TokenBlacklistService blacklistService;
+    @Autowired private PasswordEncoder passwordEncoder;
 
     private User user;
 
     @BeforeEach
     void setUp() {
-        String encodedPassword = passwordEncoder.encode("123456");
+        user = userRepository.saveAndFlush(new User("Gustavo", EMAIL, passwordEncoder.encode(PASSWORD)));
+    }
 
-        user = new User("Gustavo", "test@gmail.com", encodedPassword);
-        userRepository.save(user);
+    private DecodedJWT decode(String token) {
+        DecodedJWT jwt = tokenService.decodeToken(token);
+        assertThat(jwt).as("token must be valid and decodable").isNotNull();
+        return jwt;
     }
 
     @Nested
-    @DisplayName("Login Method Tests")
-    class LoginTests {
+    @DisplayName("login")
+    class Login {
 
         @Test
-        @DisplayName("Should authenticate successfully when credentials are valid")
-        void shouldLoginSuccessfullyWhenCredentialsAreValid() {
-            String token = authService.login(user.getEmail(), "123456");
+        @DisplayName("issues a token with subject, jti and the user's current tokenVersion")
+        void issuesTokenWithExpectedClaims() {
+            String token = authService.login(EMAIL, PASSWORD);
 
-            assertThat(token).isNotNull();
-            assertThat(token).isNotEmpty();
+            DecodedJWT jwt = decode(token);
+            assertThat(jwt.getSubject()).isEqualTo(EMAIL);
+            assertThat(jwt.getId()).isNotBlank();
+            assertThat(jwt.getClaim("tokenVersion").asInt()).isEqualTo(user.getTokenVersion());
         }
 
         @Test
-        @DisplayName("Should throw exception when password is incorrect")
-        void shouldThrowExceptionWhenPasswordIsInvalid() {
-            assertThatThrownBy(() -> authService.login(
-                    user.getEmail(),
-                    "wrong-password"))
-                    .isInstanceOf(BadCredentialsException.class)
-                    .hasMessage("Usuário inexistente ou senha inválida");
+        @DisplayName("issues a different jti on every login")
+        void jtiIsUniquePerLogin() {
+            String first = decode(authService.login(EMAIL, PASSWORD)).getId();
+            String second = decode(authService.login(EMAIL, PASSWORD)).getId();
+
+            assertThat(first).isNotEqualTo(second);
         }
 
         @Test
-        @DisplayName("Should throw exception when email is not registered")
-        void shouldThrowExceptionWhenEmailNotFound() {
-            assertThatThrownBy(() -> authService.login(
-                    "wrong-email@gmail.com",
-                    "123456"))
-                    .isInstanceOf(BadCredentialsException.class)
-                    .hasMessage("Usuário inexistente ou senha inválida");
+        @DisplayName("normalizes the email (trim + lowercase)")
+        void normalizesEmail() {
+            assertThat(authService.login("  TEST@Gmail.COM ", PASSWORD)).isNotBlank();
+        }
+
+        @Test
+        @DisplayName("after revokeAllTokens() a new login carries the bumped tokenVersion")
+        void loginAfterRevocationCarriesNewVersion() {
+            user.revokeAllTokens();
+            userRepository.saveAndFlush(user);
+
+            String token = authService.login(EMAIL, PASSWORD);
+
+            assertThat(decode(token).getClaim("tokenVersion").asInt()).isEqualTo(1);
+        }
+
+        @Test
+        @DisplayName("rejects a wrong password with BadCredentialsException")
+        void wrongPassword() {
+            assertThatThrownBy(() -> authService.login(EMAIL, "wrong-password"))
+                    .isInstanceOf(BadCredentialsException.class);
+        }
+
+        @Test
+        @DisplayName("rejects an unknown email with BadCredentialsException")
+        void unknownEmail() {
+            assertThatThrownBy(() -> authService.login("wrong-email@gmail.com", PASSWORD))
+                    .isInstanceOf(BadCredentialsException.class);
+        }
+
+        @Test
+        @DisplayName("unknown email and wrong password are indistinguishable (same type and message)")
+        void unknownEmailAndWrongPasswordAreIndistinguishable() {
+            Throwable wrongPassword = catchThrowable(() -> authService.login(EMAIL, "wrong-password"));
+            Throwable unknownEmail = catchThrowable(() -> authService.login("wrong-email@gmail.com", PASSWORD));
+
+            assertThat(unknownEmail)
+                    .isInstanceOf(wrongPassword.getClass())
+                    .hasMessage(wrongPassword.getMessage());
+        }
+
+        @Test
+        @DisplayName("rejects a disabled user even with the correct password and issues no token")
+        void disabledUser() {
+            user.disable();
+            userRepository.saveAndFlush(user);
+
+            assertThatThrownBy(() -> authService.login(EMAIL, PASSWORD))
+                    .isInstanceOf(AuthenticationException.class)
+                    .isInstanceOf(DisabledException.class);
         }
     }
 
     @Nested
-    @DisplayName("Logout Method Tests")
-    class LogoutTests {
+    @DisplayName("logout")
+    class Logout {
 
         @Test
-        @DisplayName("Should add token to blacklist successfully when token is valid")
-        void shouldAddTokenToBlacklistWhenTokenIsValid() {
-            String token = authService.login(user.getEmail(), "123456");
-
-            DecodedJWT jwt = tokenService.decodeToken(token);
-            String jti = jwt.getId();
-
+        @DisplayName("revokes the token's jti")
+        void revokesToken() {
+            String token = authService.login(EMAIL, PASSWORD);
+            String jti = decode(token).getId();
             assertThat(blacklistService.isRevoked(jti)).isFalse();
 
             authService.logout(token);
@@ -108,13 +149,34 @@ class AuthServiceIT {
         }
 
         @Test
-        @DisplayName("Should not break or add to blacklist when token is null or invalid")
-        void shouldDoNothingWhenTokenIsNullOrInvalid() {
-            String token = null;
+        @DisplayName("revokes only the current session, not the user's other tokens")
+        void revokesOnlyCurrentSession() {
+            String current = authService.login(EMAIL, PASSWORD);
+            String other = authService.login(EMAIL, PASSWORD);
+
+            authService.logout(current);
+
+            assertThat(blacklistService.isRevoked(decode(current).getId())).isTrue();
+            assertThat(blacklistService.isRevoked(decode(other).getId())).isFalse();
+        }
+
+        @Test
+        @DisplayName("is idempotent")
+        void idempotent() {
+            String token = authService.login(EMAIL, PASSWORD);
 
             authService.logout(token);
 
-            assertThat(blacklistService.isRevoked(token)).isFalse();
+            assertThatCode(() -> authService.logout(token)).doesNotThrowAnyException();
+            assertThat(blacklistService.isRevoked(decode(token).getId())).isTrue();
+        }
+
+        @ParameterizedTest(name = "ignores invalid token \"{0}\"")
+        @NullAndEmptySource
+        @ValueSource(strings = {"   ", "garbage", "a.b.c"})
+        @DisplayName("ignores null, blank and malformed tokens without throwing")
+        void ignoresInvalidTokens(String invalid) {
+            assertThatCode(() -> authService.logout(invalid)).doesNotThrowAnyException();
         }
     }
 }
