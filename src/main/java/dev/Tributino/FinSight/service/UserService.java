@@ -4,6 +4,7 @@ import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.user.RegisterRequest;
 import dev.Tributino.FinSight.dto.user.UpdateUserRequest;
 import dev.Tributino.FinSight.dto.user.UserResponse;
+import dev.Tributino.FinSight.enums.Role;
 import dev.Tributino.FinSight.mapper.UserMapper;
 import dev.Tributino.FinSight.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -77,7 +78,15 @@ public class UserService {
 
     @Transactional
     public void delete(User loggedUser) {
-        userRepository.delete(loggedUser);
+        User persisted = userRepository.findById(loggedUser.getId()).orElse(null);
+        if (persisted == null) {
+            return;
+        }
+        if (persisted.getRole() == Role.ADMIN) {
+            throw new IllegalStateException("Administrators cannot delete their own account. "
+                    + "Ask another administrator to demote you first.");
+        }
+        userRepository.delete(persisted);
     }
 
     private boolean saveIfAbsent(String name, String email, String encodedPassword) {

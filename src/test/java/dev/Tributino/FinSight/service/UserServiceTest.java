@@ -4,6 +4,7 @@ import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.user.RegisterRequest;
 import dev.Tributino.FinSight.dto.user.UpdateUserRequest;
 import dev.Tributino.FinSight.dto.user.UserResponse;
+import dev.Tributino.FinSight.enums.Role;
 import dev.Tributino.FinSight.mapper.UserMapper;
 import dev.Tributino.FinSight.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -239,12 +240,44 @@ class UserServiceTest {
     @DisplayName("delete")
     class Delete {
 
+        private User persisted;
+
+        @BeforeEach
+        void setUpPersisted() {
+            persisted = mock(User.class);
+            lenient().when(user.getId()).thenReturn(1L);
+            lenient().when(userRepository.findById(1L)).thenReturn(Optional.of(persisted));
+        }
+
         @Test
-        @DisplayName("should delete authenticated user")
-        void shouldDeleteAuthenticatedUser() {
+        @DisplayName("should delete a regular user")
+        void regularUser() {
+            when(persisted.getRole()).thenReturn(Role.USER);
+
             userService.delete(user);
 
-            verify(userRepository).delete(user);
+            verify(userRepository).delete(persisted);
+        }
+
+        @Test
+        @DisplayName("should refuse to delete an admin, using the persisted role and not the stale principal")
+        void adminIsRefused() {
+            when(persisted.getRole()).thenReturn(Role.ADMIN);
+
+            assertThatThrownBy(() -> userService.delete(user))
+                    .isInstanceOf(IllegalStateException.class);
+
+            verify(userRepository, never()).delete(any());
+        }
+
+        @Test
+        @DisplayName("should do nothing when the user was already deleted")
+        void alreadyDeleted() {
+            when(userRepository.findById(1L)).thenReturn(Optional.empty());
+
+            userService.delete(user);
+
+            verify(userRepository, never()).delete(any());
         }
     }
 }
