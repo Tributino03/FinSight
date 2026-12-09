@@ -248,6 +248,18 @@ class GlobalExceptionHandlerTest {
         }
     }
 
+    @Test
+    @DisplayName("Should return 503 with a generic message when a dependency is unavailable")
+    void shouldReturn503WhenServiceUnavailable() {
+        ResponseEntity<ErrorResponse> response =
+                handler.handleServiceUnavailable(new ServiceUnavailableException(new RuntimeException("redis down")));
+
+        assertEquals(503, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals(503, response.getBody().status());
+        assertEquals("Service temporarily unavailable. Please try again later.", response.getBody().message());
+    }
+
     private MethodArgumentNotValidException createValidationException(
             BeanPropertyBindingResult bindingResult
     ) {

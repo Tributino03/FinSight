@@ -1,5 +1,6 @@
 package dev.Tributino.FinSight.service;
 
+import dev.Tributino.FinSight.exception.ServiceUnavailableException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
@@ -7,6 +8,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.QueryTimeoutException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.ValueOperations;
 
@@ -15,6 +17,7 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
 
@@ -65,6 +68,19 @@ class TokenBlacklistServiceTest {
 
             verify(stringRedisTemplate, never()).opsForValue();
         }
+
+        @Test
+        @DisplayName("should translate a Redis failure into ServiceUnavailableException")
+        void shouldWrapRedisFailure() {
+            when(stringRedisTemplate.opsForValue()).thenReturn(valueOperations);
+            doThrow(new QueryTimeoutException("down"))
+                    .when(valueOperations).set(anyString(), anyString(), any(Duration.class));
+
+            assertThatThrownBy(() ->
+                    tokenBlacklistService.revoke("jti", Instant.now().plus(1, ChronoUnit.HOURS)))
+                    .isInstanceOf(ServiceUnavailableException.class)
+                    .hasCauseInstanceOf(QueryTimeoutException.class);
+        }
     }
 
     @Nested
@@ -104,6 +120,16 @@ class TokenBlacklistServiceTest {
 
             assertThat(isRevoked).isFalse();
             verify(stringRedisTemplate, never()).hasKey(anyString());
+        }
+
+        @Test
+        @DisplayName("should translate a Redis failure into ServiceUnavailableException")
+        void shouldWrapRedisFailure() {
+            when(stringRedisTemplate.hasKey(anyString())).thenThrow(new QueryTimeoutException("down"));
+
+            assertThatThrownBy(() -> tokenBlacklistService.isRevoked("jti"))
+                    .isInstanceOf(ServiceUnavailableException.class)
+                    .hasCauseInstanceOf(QueryTimeoutException.class);
         }
     }
 }

@@ -1,5 +1,7 @@
 package dev.Tributino.FinSight.service;
 
+import dev.Tributino.FinSight.exception.ServiceUnavailableException;
+import org.springframework.dao.DataAccessException;
 import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.stereotype.Service;
 
@@ -24,13 +26,21 @@ public class TokenBlacklistService {
             return;
         }
 
-        redisTemplate.opsForValue().set(PREFIX + jti, "revoked", ttl);
+        try {
+            redisTemplate.opsForValue().set(PREFIX + jti, "revoked", ttl);
+        } catch (DataAccessException ex) {
+            throw new ServiceUnavailableException(ex);
+        }
     }
 
     public boolean isRevoked(String jti) {
         if (jti == null) {
             return false;
         }
-        return Boolean.TRUE.equals(redisTemplate.hasKey(PREFIX + jti));
+        try {
+            return Boolean.TRUE.equals(redisTemplate.hasKey(PREFIX + jti));
+        } catch (DataAccessException ex) {
+            throw new ServiceUnavailableException(ex);
+        }
     }
 }
