@@ -7,6 +7,7 @@ import dev.Tributino.FinSight.dto.category.CategoryResponse;
 import dev.Tributino.FinSight.enums.CategoryType;
 import dev.Tributino.FinSight.mapper.CategoryMapper;
 import dev.Tributino.FinSight.repository.CategoryRepository;
+import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -15,7 +16,9 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
-import org.springframework.security.access.AccessDeniedException;
+import org.springframework.data.domain.Page;
+import org.springframework.data.domain.PageImpl;
+import org.springframework.data.domain.Pageable;
 
 import java.util.List;
 import java.util.Optional;
@@ -43,11 +46,13 @@ class CategoryServiceTest {
     private Category ownerCategory;
     private Category defaultCategory;
     private Category attackerCategory;
+    private Pageable pageable;
 
     @BeforeEach
     void setUp() {
         owner = mock(User.class);
         attacker = mock(User.class);
+        pageable = mock(Pageable.class);
 
         lenient().when(owner.getId()).thenReturn(1L);
         lenient().when(attacker.getId()).thenReturn(2L);
@@ -71,16 +76,16 @@ class CategoryServiceTest {
             CategoryResponse defaultResponse = mock(CategoryResponse.class);
             CategoryResponse ownerResponse = mock(CategoryResponse.class);
 
-            List<Category> availableCategories = List.of(defaultCategory, ownerCategory);
+            Page<Category> availableCategories = new PageImpl<>(List.of(defaultCategory, ownerCategory));
 
-            when(categoryRepository.findAllAvailableByUser(owner)).thenReturn(availableCategories);
+            when(categoryRepository.findAllAvailableByUser(owner, pageable)).thenReturn(availableCategories);
             when(categoryMapper.toResponse(defaultCategory)).thenReturn(defaultResponse);
             when(categoryMapper.toResponse(ownerCategory)).thenReturn(ownerResponse);
 
-            List<CategoryResponse> result = categoryService.findAllByUser(owner);
+            List<CategoryResponse> result = categoryService.findAllByUser(owner, pageable);
 
             assertThat(result).hasSize(2).containsExactly(defaultResponse, ownerResponse);
-            verify(categoryRepository).findAllAvailableByUser(owner);
+            verify(categoryRepository).findAllAvailableByUser(owner, pageable);
         }
     }
 
@@ -119,15 +124,25 @@ class CategoryServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when category belongs to another user")
-        void shouldThrowAccessDeniedExceptionWhenCategoryBelongsToAnotherUser() {
+        @DisplayName("should answer 'not found' when category belongs to another user")
+        void shouldThrowNotFoundWhenCategoryBelongsToAnotherUser() {
             when(categoryRepository.findById(10L)).thenReturn(Optional.of(ownerCategory));
 
             assertThatThrownBy(() -> categoryService.findById(10L, attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This category belongs to another user.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Category not found");
 
             verify(categoryMapper, never()).toResponse(any());
+        }
+
+        @Test
+        @DisplayName("should answer the same 'not found' when the category does not exist")
+        void shouldThrowNotFoundWhenCategoryDoesNotExist() {
+            when(categoryRepository.findById(10L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> categoryService.findById(10L, owner))
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Category not found");
         }
     }
 
@@ -140,14 +155,14 @@ class CategoryServiceTest {
         void shouldReturnAvailableIncomeCategories() {
             CategoryResponse response = mock(CategoryResponse.class);
 
-            when(categoryRepository.findAvailableCategoriesByTypeAndUser(CategoryType.INCOME, owner))
-                    .thenReturn(List.of(ownerCategory));
+            when(categoryRepository.findAvailableCategoriesByTypeAndUser(CategoryType.INCOME, owner, pageable))
+                    .thenReturn(new PageImpl<>(List.of(ownerCategory)));
             when(categoryMapper.toResponse(ownerCategory)).thenReturn(response);
 
-            List<CategoryResponse> result = categoryService.findIncomesByUser(owner);
+            List<CategoryResponse> result = categoryService.findIncomesByUser(owner, pageable);
 
             assertThat(result).hasSize(1).contains(response);
-            verify(categoryRepository).findAvailableCategoriesByTypeAndUser(CategoryType.INCOME, owner);
+            verify(categoryRepository).findAvailableCategoriesByTypeAndUser(CategoryType.INCOME, owner, pageable);
         }
     }
 
@@ -160,14 +175,14 @@ class CategoryServiceTest {
         void shouldReturnAvailableExpenseCategories() {
             CategoryResponse response = mock(CategoryResponse.class);
 
-            when(categoryRepository.findAvailableCategoriesByTypeAndUser(CategoryType.EXPENSE, owner))
-                    .thenReturn(List.of(ownerCategory));
+            when(categoryRepository.findAvailableCategoriesByTypeAndUser(CategoryType.EXPENSE, owner, pageable))
+                    .thenReturn(new PageImpl<>(List.of(ownerCategory)));
             when(categoryMapper.toResponse(ownerCategory)).thenReturn(response);
 
-            List<CategoryResponse> result = categoryService.findExpensesByUser(owner);
+            List<CategoryResponse> result = categoryService.findExpensesByUser(owner, pageable);
 
             assertThat(result).hasSize(1).contains(response);
-            verify(categoryRepository).findAvailableCategoriesByTypeAndUser(CategoryType.EXPENSE, owner);
+            verify(categoryRepository).findAvailableCategoriesByTypeAndUser(CategoryType.EXPENSE, owner, pageable);
         }
     }
 
@@ -214,13 +229,13 @@ class CategoryServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when updating category belonging to another user")
-        void shouldThrowAccessDeniedExceptionWhenUpdatingCategoryOfAnotherUser() {
+        @DisplayName("should answer 'not found' and change nothing when updating category of another user")
+        void shouldThrowNotFoundWhenUpdatingCategoryOfAnotherUser() {
             when(categoryRepository.findById(10L)).thenReturn(Optional.of(ownerCategory));
 
             assertThatThrownBy(() -> categoryService.updateCategory(10L, "New Name", attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This category belongs to another user.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Category not found");
 
             verify(ownerCategory, never()).updateName(anyString());
             verify(categoryRepository, never()).save(any());
@@ -255,17 +270,16 @@ class CategoryServiceTest {
             categoryService.deleteCategory(10L, owner);
 
             verify(ownerCategory).archive();
-            verify(categoryRepository).save(ownerCategory);
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when deleting category belonging to another user")
-        void shouldThrowAccessDeniedExceptionWhenDeletingCategoryOfAnotherUser() {
+        @DisplayName("should answer 'not found' and archive nothing when deleting category of another user")
+        void shouldThrowNotFoundWhenDeletingCategoryOfAnotherUser() {
             when(categoryRepository.findById(10L)).thenReturn(Optional.of(ownerCategory));
 
             assertThatThrownBy(() -> categoryService.deleteCategory(10L, attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This category belongs to another user.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Category not found");
 
             verify(ownerCategory, never()).archive();
             verify(categoryRepository, never()).save(any());

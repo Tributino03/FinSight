@@ -24,7 +24,6 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
 import java.time.LocalDateTime;
@@ -106,15 +105,25 @@ class TransactionServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when transaction belongs to another user")
-        void shouldThrowAccessDeniedExceptionWhenTransactionBelongsToAnotherUser() {
+        @DisplayName("should answer 'not found' when the transaction belongs to another user")
+        void shouldThrowNotFoundWhenTransactionBelongsToAnotherUser() {
             when(transactionRepository.findById(100L)).thenReturn(Optional.of(ownerTransaction));
 
             assertThatThrownBy(() -> transactionService.findById(100L, attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This transaction belongs to another user.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Transaction not found");
 
             verify(transactionMapper, never()).toResponse(any());
+        }
+
+        @Test
+        @DisplayName("should answer the same 'not found' when the transaction does not exist")
+        void shouldThrowNotFoundWhenTransactionDoesNotExist() {
+            when(transactionRepository.findById(100L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> transactionService.findById(100L, owner))
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Transaction not found");
         }
     }
 
@@ -139,14 +148,14 @@ class TransactionServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when account belongs to another user")
-        void shouldThrowAccessDeniedExceptionWhenAccountBelongsToAnotherUser() {
+        @DisplayName("should propagate 'not found' and never query transactions when the account is not the user's")
+        void shouldThrowNotFoundWhenAccountBelongsToAnotherUser() {
             when(accountService.findEntityByIdAndUser(10L, attacker))
-                    .thenThrow(new AccessDeniedException("Access denied: This account does not belong to you."));
+                    .thenThrow(new EntityNotFoundException("Account not found"));
 
             assertThatThrownBy(() -> transactionService.findByAccountId(10L, attacker, pageable))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This account does not belong to you.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Account not found");
 
             verify(transactionRepository, never()).findByAccountId(10L, pageable);
         }
@@ -190,14 +199,14 @@ class TransactionServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when category belongs to another user")
-        void shouldThrowAccessDeniedExceptionWhenCategoryBelongsToAnotherUser() {
+        @DisplayName("should propagate 'not found' and never query transactions when the category is not the user's")
+        void shouldThrowNotFoundWhenCategoryBelongsToAnotherUser() {
             when(categoryService.findEntityByIdAndUser(5L, attacker))
-                    .thenThrow(new AccessDeniedException("Access denied: This category belongs to another user."));
+                    .thenThrow(new EntityNotFoundException("Category not found"));
 
             assertThatThrownBy(() -> transactionService.findByCategoryId(5L, attacker, pageable))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This category belongs to another user.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Category not found");
 
             verifyNoInteractions(transactionRepository);
         }
@@ -284,13 +293,13 @@ class TransactionServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when updating transaction of another user")
-        void shouldThrowAccessDeniedExceptionWhenUpdatingAnotherUserTransaction() {
+        @DisplayName("should answer 'not found' and change nothing when the transaction belongs to another user")
+        void shouldThrowNotFoundWhenUpdatingAnotherUserTransaction() {
             when(transactionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(ownerTransaction));
 
             assertThatThrownBy(() -> transactionService.updateDescription(100L, "hacked", attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This transaction belongs to another user.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Transaction not found");
 
             verify(ownerTransaction, never()).updateDescription(any());
             verifyNoInteractions(transactionMapper);
@@ -306,7 +315,7 @@ class TransactionServiceTest {
         void shouldCancelDebitWhenUserIsOwner() {
             TransactionResponse response = mock(TransactionResponse.class);
 
-            when(transactionRepository.findAccountIdById(100L)).thenReturn(Optional.of(10L));
+            when(transactionRepository.findAccountIdByIdAndUserId(100L, 1L)).thenReturn(Optional.of(10L));
             when(accountService.findEntityByIdAndUserForUpdate(10L, owner)).thenReturn(ownerAccount);
             when(transactionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(ownerTransaction));
             when(ownerTransaction.getTransactionStatus()).thenReturn(TransactionStatus.COMPLETED);
@@ -323,7 +332,7 @@ class TransactionServiceTest {
             verify(ownerAccount, never()).debit(any());
 
             InOrder lockOrder = inOrder(transactionRepository, accountService);
-            lockOrder.verify(transactionRepository).findAccountIdById(100L);
+            lockOrder.verify(transactionRepository).findAccountIdByIdAndUserId(100L, 1L);
             lockOrder.verify(accountService).findEntityByIdAndUserForUpdate(10L, owner);
             lockOrder.verify(transactionRepository).findByIdForUpdate(100L);
             lockOrder.verify(transactionRepository).save(ownerTransaction);
@@ -334,7 +343,7 @@ class TransactionServiceTest {
         void shouldCancelCreditWhenUserIsOwner() {
             TransactionResponse response = mock(TransactionResponse.class);
 
-            when(transactionRepository.findAccountIdById(100L)).thenReturn(Optional.of(10L));
+            when(transactionRepository.findAccountIdByIdAndUserId(100L, 1L)).thenReturn(Optional.of(10L));
             when(accountService.findEntityByIdAndUserForUpdate(10L, owner)).thenReturn(ownerAccount);
             when(transactionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(ownerTransaction));
             when(ownerTransaction.getTransactionStatus()).thenReturn(TransactionStatus.COMPLETED);
@@ -356,7 +365,7 @@ class TransactionServiceTest {
         void shouldBeIdempotentWhenTransactionIsAlreadyCancelled() {
             TransactionResponse response = mock(TransactionResponse.class);
 
-            when(transactionRepository.findAccountIdById(100L)).thenReturn(Optional.of(10L));
+            when(transactionRepository.findAccountIdByIdAndUserId(100L, 1L)).thenReturn(Optional.of(10L));
             when(accountService.findEntityByIdAndUserForUpdate(10L, owner)).thenReturn(ownerAccount);
             when(transactionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(ownerTransaction));
             when(ownerTransaction.getTransactionStatus()).thenReturn(TransactionStatus.CANCELLED);
@@ -374,7 +383,7 @@ class TransactionServiceTest {
         @Test
         @DisplayName("should throw EntityNotFoundException when transaction does not exist")
         void shouldThrowEntityNotFoundExceptionWhenTransactionDoesNotExist() {
-            when(transactionRepository.findAccountIdById(100L)).thenReturn(Optional.empty());
+            when(transactionRepository.findAccountIdByIdAndUserId(100L, 1L)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> transactionService.cancelTransaction(100L, owner))
                     .isInstanceOf(EntityNotFoundException.class)
@@ -386,30 +395,29 @@ class TransactionServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when the account belongs to another user")
-        void shouldThrowAccessDeniedExceptionWhenAccountBelongsToAnotherUser() {
-            when(transactionRepository.findAccountIdById(100L)).thenReturn(Optional.of(10L));
-            when(accountService.findEntityByIdAndUserForUpdate(10L, attacker))
-                    .thenThrow(new AccessDeniedException("Access denied: This account belongs to another user."));
+        @DisplayName("should answer the same 'not found' when the transaction belongs to another user, without touching the account")
+        void shouldThrowNotFoundWhenTransactionBelongsToAnotherUser() {
+            when(transactionRepository.findAccountIdByIdAndUserId(100L, 2L)).thenReturn(Optional.empty());
 
             assertThatThrownBy(() -> transactionService.cancelTransaction(100L, attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This account belongs to another user.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Transaction not found");
 
+            verifyNoInteractions(accountService);
             verify(transactionRepository, never()).findByIdForUpdate(anyLong());
             verify(transactionRepository, never()).save(any());
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when the locked transaction belongs to another user (defense in depth)")
-        void shouldThrowAccessDeniedExceptionWhenTransactionBelongsToAnotherUser() {
-            when(transactionRepository.findAccountIdById(100L)).thenReturn(Optional.of(10L));
+        @DisplayName("should still refuse when the locked transaction belongs to another user (defense in depth)")
+        void shouldRefuseWhenLockedTransactionBelongsToAnotherUser() {
+            when(transactionRepository.findAccountIdByIdAndUserId(100L, 2L)).thenReturn(Optional.of(10L));
             when(accountService.findEntityByIdAndUserForUpdate(10L, attacker)).thenReturn(ownerAccount);
             when(transactionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(ownerTransaction));
 
             assertThatThrownBy(() -> transactionService.cancelTransaction(100L, attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This transaction belongs to another user.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Transaction not found");
 
             verify(ownerTransaction, never()).cancel();
             verify(transactionRepository, never()).save(any());
@@ -418,7 +426,7 @@ class TransactionServiceTest {
         @Test
         @DisplayName("should throw RuntimeException when database fails while saving cancelled transaction")
         void shouldThrowRuntimeExceptionWhenDatabaseFailsOnCancel() {
-            when(transactionRepository.findAccountIdById(100L)).thenReturn(Optional.of(10L));
+            when(transactionRepository.findAccountIdByIdAndUserId(100L, 1L)).thenReturn(Optional.of(10L));
             when(accountService.findEntityByIdAndUserForUpdate(10L, owner)).thenReturn(ownerAccount);
             when(transactionRepository.findByIdForUpdate(100L)).thenReturn(Optional.of(ownerTransaction));
             when(ownerTransaction.getTransactionStatus()).thenReturn(TransactionStatus.COMPLETED);

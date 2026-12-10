@@ -104,7 +104,7 @@ public class GlobalExceptionHandler {
 
         ErrorResponse error = new ErrorResponse(
                 HttpStatus.FORBIDDEN.value(),
-                exception.getMessage(),
+                "Access denied.",
                 LocalDateTime.now()
         );
 

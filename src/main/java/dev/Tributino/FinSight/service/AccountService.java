@@ -35,27 +35,15 @@ public class AccountService {
 
     @Transactional(propagation = Propagation.MANDATORY)
     public Account findEntityByIdAndUserForUpdate(Long id, User loggedUser) {
-
-        Account account = accountRepository.findByIdForUpdate(id)
+        return accountRepository.findByIdForUpdate(id)
+                .filter(account -> account.getUser().getId().equals(loggedUser.getId()))
                 .orElseThrow(() -> new EntityNotFoundException("Account not found"));
-
-        if (!account.getUser().getId().equals(loggedUser.getId())) {
-            throw new AccessDeniedException(
-                    "Access denied: This account belongs to another user."
-            );
-        }
-
-        return account;
     }
 
     Account findEntityByIdAndUser(Long id, User loggedUser) {
-        Account account = accountRepository.findById(id)
+        return accountRepository.findById(id)
+                .filter(account -> account.getUser().getId().equals(loggedUser.getId()))
                 .orElseThrow(() -> new EntityNotFoundException("Account not found"));
-
-        if (!account.getUser().getId().equals(loggedUser.getId())) {
-            throw new AccessDeniedException("Access denied: This account does not belong to you.");
-        }
-        return account;
     }
 
     @Transactional(readOnly = true)

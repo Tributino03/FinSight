@@ -24,8 +24,8 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
     @Query("SELECT t FROM Transaction t WHERE t.id = :id")
     Optional<Transaction> findByIdForUpdate(@Param("id") Long id);
 
-    @Query("SELECT t.account.id FROM Transaction t WHERE t.id = :id")
-    Optional<Long> findAccountIdById(@Param("id") Long id);
+    @Query("SELECT t.account.id FROM Transaction t WHERE t.id = :id AND t.account.user.id = :userId")
+    Optional<Long> findAccountIdByIdAndUserId(@Param("id") Long id, @Param("userId") Long userId);
 
     Page<Transaction> findByAccountId(Long accountId, Pageable pageable);
 

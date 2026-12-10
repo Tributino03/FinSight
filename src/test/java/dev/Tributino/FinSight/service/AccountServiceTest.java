@@ -7,6 +7,7 @@ import dev.Tributino.FinSight.dto.account.AccountResponse;
 import dev.Tributino.FinSight.enums.AccountType;
 import dev.Tributino.FinSight.mapper.AccountMapper;
 import dev.Tributino.FinSight.repository.AccountRepository;
+import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
@@ -110,15 +111,60 @@ class AccountServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when account belongs to another user")
-        void shouldThrowAccessDeniedExceptionWhenAccountBelongsToAnotherUser() {
+        @DisplayName("should answer 'not found' when account belongs to another user")
+        void shouldThrowNotFoundWhenAccountBelongsToAnotherUser() {
             when(accountRepository.findById(10L)).thenReturn(Optional.of(ownerAccount));
 
             assertThatThrownBy(() -> accountService.findById(10L, attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This account does not belong to you.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Account not found");
 
             verify(accountMapper, never()).toResponse(any());
+        }
+
+        @Test
+        @DisplayName("should answer the same 'not found' when the account does not exist")
+        void shouldThrowNotFoundWhenAccountDoesNotExist() {
+            when(accountRepository.findById(10L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> accountService.findById(10L, owner))
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Account not found");
+        }
+    }
+
+    @Nested
+    @DisplayName("findEntityByIdAndUserForUpdate")
+    class FindEntityForUpdate {
+
+        @Test
+        @DisplayName("should return the locked account when user is the owner")
+        void shouldReturnLockedAccountForOwner() {
+            when(accountRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(ownerAccount));
+
+            Account result = accountService.findEntityByIdAndUserForUpdate(10L, owner);
+
+            assertThat(result).isSameAs(ownerAccount);
+        }
+
+        @Test
+        @DisplayName("should answer 'not found' when the locked account belongs to another user")
+        void shouldThrowNotFoundForAnotherUsersAccount() {
+            when(accountRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(ownerAccount));
+
+            assertThatThrownBy(() -> accountService.findEntityByIdAndUserForUpdate(10L, attacker))
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Account not found");
+        }
+
+        @Test
+        @DisplayName("should answer the same 'not found' when the account does not exist")
+        void shouldThrowNotFoundWhenMissing() {
+            when(accountRepository.findByIdForUpdate(10L)).thenReturn(Optional.empty());
+
+            assertThatThrownBy(() -> accountService.findEntityByIdAndUserForUpdate(10L, owner))
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Account not found");
         }
     }
 
@@ -173,13 +219,13 @@ class AccountServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when updating account of another user")
-        void shouldThrowAccessDeniedExceptionWhenUpdatingAnotherUserAccount() {
+        @DisplayName("should answer 'not found' and change nothing when updating account of another user")
+        void shouldThrowNotFoundWhenUpdatingAnotherUserAccount() {
             when(accountRepository.findById(10L)).thenReturn(Optional.of(ownerAccount));
 
             assertThatThrownBy(() -> accountService.updateName(10L, "Hacked Name", attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This account does not belong to you.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Account not found");
 
             verify(ownerAccount, never()).updateName(anyString());
             verify(accountRepository, never()).save(any());
@@ -201,13 +247,13 @@ class AccountServiceTest {
         }
 
         @Test
-        @DisplayName("should throw AccessDeniedException when deleting account of another user")
-        void shouldThrowAccessDeniedExceptionWhenDeletingAnotherUserAccount() {
+        @DisplayName("should answer 'not found' and delete nothing when the account belongs to another user")
+        void shouldThrowNotFoundWhenDeletingAnotherUserAccount() {
             when(accountRepository.findById(10L)).thenReturn(Optional.of(ownerAccount));
 
             assertThatThrownBy(() -> accountService.delete(10L, attacker))
-                    .isInstanceOf(AccessDeniedException.class)
-                    .hasMessage("Access denied: This account does not belong to you.");
+                    .isInstanceOf(EntityNotFoundException.class)
+                    .hasMessage("Account not found");
 
             verify(accountRepository, never()).delete(any());
         }

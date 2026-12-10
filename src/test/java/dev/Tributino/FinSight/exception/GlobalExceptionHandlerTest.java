@@ -125,11 +125,11 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("Should return 403 when access is denied")
+    @DisplayName("Should return 403 with a generic message, never echoing the original one")
     void shouldReturnForbiddenWhenAccessIsDenied() {
 
         AccessDeniedException exception =
-                new AccessDeniedException("Access denied.");
+                new AccessDeniedException("Access denied: This transaction belongs to another user.");
 
         ResponseEntity<ErrorResponse> response =
                 handler.handleAccessDenied(exception);
@@ -251,13 +251,16 @@ class GlobalExceptionHandlerTest {
     @Test
     @DisplayName("Should return 503 with a generic message when a dependency is unavailable")
     void shouldReturn503WhenServiceUnavailable() {
-        ResponseEntity<ErrorResponse> response =
-                handler.handleServiceUnavailable(new ServiceUnavailableException(new RuntimeException("redis down")));
 
-        assertEquals(503, response.getStatusCode().value());
+        ResponseEntity<ErrorResponse> response =
+                handler.handleServiceUnavailable(
+                        new ServiceUnavailableException(new RuntimeException("redis down")));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), response.getStatusCode().value());
         assertNotNull(response.getBody());
         assertEquals(503, response.getBody().status());
         assertEquals("Service temporarily unavailable. Please try again later.", response.getBody().message());
+        assertNotNull(response.getBody().timestamp());
     }
 
     private MethodArgumentNotValidException createValidationException(

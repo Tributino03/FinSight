@@ -12,7 +12,6 @@ import dev.Tributino.FinSight.mapper.TransactionMapper;
 import dev.Tributino.FinSight.repository.TransactionRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.springframework.data.domain.Pageable;
-import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -21,6 +20,8 @@ import java.util.List;
 
 @Service
 public class TransactionService {
+
+    private static final String NOT_FOUND = "Transaction not found";
 
     private final TransactionRepository transactionRepository;
     private final AccountService accountService;
@@ -54,29 +55,15 @@ public class TransactionService {
     }
 
     private Transaction findEntityByIdAndUser(Long id, User loggedUser) {
-        Transaction transaction = transactionRepository.findById(id)
-                .orElseThrow(() -> new EntityNotFoundException("Transaction not found"));
-
-        if (!transaction.getAccount().getUser().getId().equals(loggedUser.getId())) {
-            throw new AccessDeniedException(
-                    "Access denied: This transaction belongs to another user."
-            );
-        }
-
-        return transaction;
+        return transactionRepository.findById(id)
+                .filter(t -> t.getAccount().getUser().getId().equals(loggedUser.getId()))
+                .orElseThrow(() -> new EntityNotFoundException(NOT_FOUND));
     }
 
     private Transaction findEntityByIdAndUserForUpdate(Long id, User loggedUser) {
-        Transaction transaction = transactionRepository.findByIdForUpdate(id)
-                .orElseThrow(() -> new EntityNotFoundException("Transaction not found"));
-
-        if (!transaction.getAccount().getUser().getId().equals(loggedUser.getId())) {
-            throw new AccessDeniedException(
-                    "Access denied: This transaction belongs to another user."
-            );
-        }
-
-        return transaction;
+        return transactionRepository.findByIdForUpdate(id)
+                .filter(t -> t.getAccount().getUser().getId().equals(loggedUser.getId()))
+                .orElseThrow(() -> new EntityNotFoundException(NOT_FOUND));
     }
 
     @Transactional(readOnly = true)
@@ -99,26 +86,17 @@ public class TransactionService {
             Pageable pageable) {
 
         if (startDate == null || endDate == null) {
-            throw new IllegalArgumentException(
-                    "Start date and end date are required."
-            );
+            throw new IllegalArgumentException("Start date and end date are required.");
         }
 
         if (startDate.isAfter(endDate)) {
-            throw new IllegalArgumentException(
-                    "Start date cannot be after end date."
-            );
+            throw new IllegalArgumentException("Start date cannot be after end date.");
         }
 
         accountService.findEntityByIdAndUser(accountId, loggedUser);
 
         return transactionRepository
-                .findByAccountIdAndTransactionDateBetween(
-                        accountId,
-                        startDate,
-                        endDate,
-                        pageable
-                )
+                .findByAccountIdAndTransactionDateBetween(accountId, startDate, endDate, pageable)
                 .stream()
                 .map(transactionMapper::toResponse)
                 .toList();
@@ -146,11 +124,7 @@ public class TransactionService {
             Pageable pageable) {
 
         return transactionRepository
-                .findByTransactionTypeAndAccount_UserId(
-                        transactionType,
-                        loggedUser.getId(),
-                        pageable
-                )
+                .findByTransactionTypeAndAccount_UserId(transactionType, loggedUser.getId(), pageable)
                 .stream()
                 .map(transactionMapper::toResponse)
                 .toList();
@@ -163,17 +137,8 @@ public class TransactionService {
             Long categoryId,
             User loggedUser) {
 
-        Account account =
-                accountService.findEntityByIdAndUserForUpdate(
-                        accountId,
-                        loggedUser
-                );
-
-        Category category =
-                categoryService.findEntityByIdAndUser(
-                        categoryId,
-                        loggedUser
-                );
+        Account account = accountService.findEntityByIdAndUserForUpdate(accountId, loggedUser);
+        Category category = categoryService.findEntityByIdAndUser(categoryId, loggedUser);
 
         Transaction newTransaction = new Transaction(
                 request.amount(),
@@ -188,8 +153,7 @@ public class TransactionService {
 
         account.debit(request.amount());
 
-        Transaction savedTransaction =
-                transactionRepository.save(newTransaction);
+        Transaction savedTransaction = transactionRepository.save(newTransaction);
 
         return transactionMapper.toResponse(savedTransaction);
     }
@@ -201,17 +165,8 @@ public class TransactionService {
             Long categoryId,
             User loggedUser) {
 
-        Account account =
-                accountService.findEntityByIdAndUserForUpdate(
-                        accountId,
-                        loggedUser
-                );
-
-        Category category =
-                categoryService.findEntityByIdAndUser(
-                        categoryId,
-                        loggedUser
-                );
+        Account account = accountService.findEntityByIdAndUserForUpdate(accountId, loggedUser);
+        Category category = categoryService.findEntityByIdAndUser(categoryId, loggedUser);
 
         Transaction newTransaction = new Transaction(
                 request.amount(),
@@ -226,8 +181,7 @@ public class TransactionService {
 
         account.credit(request.amount());
 
-        Transaction savedTransaction =
-                transactionRepository.save(newTransaction);
+        Transaction savedTransaction = transactionRepository.save(newTransaction);
 
         return transactionMapper.toResponse(savedTransaction);
     }
@@ -251,8 +205,9 @@ public class TransactionService {
             Long transactionId,
             User loggedUser) {
 
-        Long accountId = transactionRepository.findAccountIdById(transactionId)
-                .orElseThrow(() -> new EntityNotFoundException("Transaction not found"));
+        Long accountId = transactionRepository
+                .findAccountIdByIdAndUserId(transactionId, loggedUser.getId())
+                .orElseThrow(() -> new EntityNotFoundException(NOT_FOUND));
 
         Account account = accountService.findEntityByIdAndUserForUpdate(accountId, loggedUser);
 

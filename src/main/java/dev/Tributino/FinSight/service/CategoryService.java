@@ -8,8 +8,10 @@ import dev.Tributino.FinSight.enums.CategoryType;
 import dev.Tributino.FinSight.mapper.CategoryMapper;
 import dev.Tributino.FinSight.repository.CategoryRepository;
 import jakarta.persistence.EntityNotFoundException;
+import org.springframework.data.domain.Pageable;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 
@@ -24,13 +26,15 @@ public class CategoryService {
         this.categoryMapper = categoryMapper;
     }
 
-    public List<CategoryResponse> findAllByUser(User loggedUser) {
-        return categoryRepository.findAllAvailableByUser(loggedUser)
+    @Transactional(readOnly = true)
+    public List<CategoryResponse> findAllByUser(User loggedUser, Pageable pageable) {
+        return categoryRepository.findAllAvailableByUser(loggedUser, pageable)
                 .stream()
                 .map(categoryMapper::toResponse)
                 .toList();
     }
 
+    @Transactional(readOnly = true)
     public CategoryResponse findById(Long id, User loggedUser) {
         Category category = findEntityByIdAndUser(id, loggedUser);
         return categoryMapper.toResponse(category);
@@ -41,21 +45,24 @@ public class CategoryService {
                 .orElseThrow(() -> new EntityNotFoundException("Category not found"));
 
         if (category.getUser() != null && !category.getUser().getId().equals(loggedUser.getId())) {
-            throw new AccessDeniedException("Access denied: This category belongs to another user.");
+            throw new EntityNotFoundException("Category not found");
         }
         return category;
     }
 
-    public List<CategoryResponse> findIncomesByUser(User loggedUser) {
-        return categoryRepository.findAvailableCategoriesByTypeAndUser(CategoryType.INCOME, loggedUser)
+    @Transactional(readOnly = true)
+    public List<CategoryResponse> findIncomesByUser(User loggedUser, Pageable pageable) {
+        return categoryRepository.findAvailableCategoriesByTypeAndUser(CategoryType.INCOME, loggedUser, pageable)
                 .stream().map(categoryMapper::toResponse).toList();
     }
 
-    public List<CategoryResponse> findExpensesByUser(User loggedUser) {
-        return categoryRepository.findAvailableCategoriesByTypeAndUser(CategoryType.EXPENSE, loggedUser)
+    @Transactional(readOnly = true)
+    public List<CategoryResponse> findExpensesByUser(User loggedUser, Pageable pageable) {
+        return categoryRepository.findAvailableCategoriesByTypeAndUser(CategoryType.EXPENSE, loggedUser, pageable)
                 .stream().map(categoryMapper::toResponse).toList();
     }
 
+    @Transactional
     public CategoryResponse createCustomCategory(CategoryRequest categoryRequest, User loggedUser) {
         Category newCategory = new Category(
                 categoryRequest.name(),
@@ -67,6 +74,7 @@ public class CategoryService {
         return categoryMapper.toResponse(savedCategory);
     }
 
+    @Transactional
     public CategoryResponse updateCategory(Long categoryId, String newName, User loggedUser) {
         Category category = findEntityByIdAndUser(categoryId, loggedUser);
 
@@ -75,10 +83,10 @@ public class CategoryService {
         return categoryMapper.toResponse(updatedCategory);
     }
 
+    @Transactional
     public void deleteCategory(Long categoryId, User loggedUser) {
         Category category = findEntityByIdAndUser(categoryId, loggedUser);
 
         category.archive();
-        categoryRepository.save(category);
     }
 }
