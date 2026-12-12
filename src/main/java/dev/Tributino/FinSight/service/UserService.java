@@ -63,17 +63,30 @@ public class UserService {
 
     @Transactional
     public UserResponse update(User loggedUser, UpdateUserRequest request) {
+        boolean changingPassword = request.password() != null && !request.password().isBlank();
+
+        if (changingPassword) {
+            confirmCurrentPassword(loggedUser, request.currentPassword());
+        }
+
         if (request.name() != null && !request.name().isBlank()) {
             loggedUser.updateName(request.name());
         }
 
-        if (request.password() != null && !request.password().isBlank()) {
+        if (changingPassword) {
             loggedUser.changePassword(passwordEncoder.encode(request.password()));
             loggedUser.revokeAllTokens();
         }
 
         User savedUser = userRepository.save(loggedUser);
         return userMapper.toResponse(savedUser);
+    }
+
+    private void confirmCurrentPassword(User user, String currentPassword) {
+        if (currentPassword == null
+                || !passwordEncoder.matches(currentPassword, user.getPassword())) {
+            throw new IllegalArgumentException("Current password is incorrect.");
+        }
     }
 
     @Transactional

@@ -23,6 +23,7 @@ import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest
@@ -48,12 +49,13 @@ class PasswordChangeSessionIT {
     }
 
     @Test
-    @DisplayName("Changing the password via PATCH /me revokes ALL sessions, including the one that made the change")
+    @DisplayName("Changing the password with the correct current password revokes ALL sessions")
     void passwordChangeRevokesEverySession() throws Exception {
         String token1 = login(OLD_PASSWORD);
         String token2 = login(OLD_PASSWORD);
 
-        patchMe(token1, Map.of("password", NEW_PASSWORD)).andExpect(status().isOk());
+        patchMe(token1, Map.of("password", NEW_PASSWORD, "currentPassword", OLD_PASSWORD))
+                .andExpect(status().isOk());
 
         me(token1).andExpect(status().isUnauthorized());
         me(token2).andExpect(status().isUnauthorized());
@@ -63,16 +65,55 @@ class PasswordChangeSessionIT {
     @DisplayName("After the change, the old password is rejected and the new one issues a working token")
     void newPasswordWorksAndOldDoesNot() throws Exception {
         String token = login(OLD_PASSWORD);
-        patchMe(token, Map.of("password", NEW_PASSWORD)).andExpect(status().isOk());
+        patchMe(token, Map.of("password", NEW_PASSWORD, "currentPassword", OLD_PASSWORD))
+                .andExpect(status().isOk());
 
         attemptLogin(OLD_PASSWORD).andExpect(status().isUnauthorized());
 
-        String fresh = login(NEW_PASSWORD);
-        me(fresh).andExpect(status().isOk());
+        me(login(NEW_PASSWORD)).andExpect(status().isOk());
     }
 
     @Test
-    @DisplayName("Changing only the name keeps the session valid")
+    @DisplayName("A stolen token alone cannot change the password: missing current password returns 400")
+    void missingCurrentPasswordIsRejected() throws Exception {
+        String token = login(OLD_PASSWORD);
+
+        patchMe(token, Map.of("password", NEW_PASSWORD))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Current password is incorrect."));
+
+        me(token).andExpect(status().isOk());
+        attemptLogin(OLD_PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A wrong current password returns 400, changes nothing and keeps the session")
+    void wrongCurrentPasswordIsRejected() throws Exception {
+        String token = login(OLD_PASSWORD);
+
+        patchMe(token, Map.of("password", NEW_PASSWORD, "currentPassword", "SenhaErrada@1"))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Current password is incorrect."));
+
+        me(token).andExpect(status().isOk());
+        attemptLogin(OLD_PASSWORD).andExpect(status().isOk());
+        attemptLogin(NEW_PASSWORD).andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    @DisplayName("A wrong current password also blocks the name change sent in the same request")
+    void wrongCurrentPasswordBlocksTheWholeRequest() throws Exception {
+        String token = login(OLD_PASSWORD);
+
+        patchMe(token, Map.of("name", "Outro Nome", "password", NEW_PASSWORD, "currentPassword", "errada"))
+                .andExpect(status().isBadRequest());
+
+        mvc.perform(get("/api/users/me").header("Authorization", "Bearer " + token))
+                .andExpect(jsonPath("$.name").value("Teste"));
+    }
+
+    @Test
+    @DisplayName("Changing only the name needs no current password and keeps the session valid")
     void nameChangeKeepsSession() throws Exception {
         String token = login(OLD_PASSWORD);
 
@@ -82,13 +123,25 @@ class PasswordChangeSessionIT {
     }
 
     @Test
-    @DisplayName("A rejected (too short) password changes nothing: 400, session still valid, old password still works")
+    @DisplayName("A too-short new password returns 400, changes nothing and keeps the session")
     void invalidPasswordChangesNothing() throws Exception {
         String token = login(OLD_PASSWORD);
 
-        patchMe(token, Map.of("password", "curta")).andExpect(status().isBadRequest());
+        patchMe(token, Map.of("password", "curta", "currentPassword", OLD_PASSWORD))
+                .andExpect(status().isBadRequest());
 
         me(token).andExpect(status().isOk());
+        attemptLogin(OLD_PASSWORD).andExpect(status().isOk());
+    }
+
+    @Test
+    @DisplayName("A new password over 72 bytes (multibyte) returns 400")
+    void oversizedNewPasswordIsRejected() throws Exception {
+        String token = login(OLD_PASSWORD);
+
+        patchMe(token, Map.of("password", "é".repeat(40), "currentPassword", OLD_PASSWORD))
+                .andExpect(status().isBadRequest());
+
         attemptLogin(OLD_PASSWORD).andExpect(status().isOk());
     }
 
