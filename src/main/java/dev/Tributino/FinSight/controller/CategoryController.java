@@ -6,6 +6,8 @@ import dev.Tributino.FinSight.dto.category.CategoryResponse;
 import dev.Tributino.FinSight.dto.category.CategoryUpdateRequest;
 import dev.Tributino.FinSight.service.CategoryService;
 import jakarta.validation.Valid;
+import org.springframework.data.domain.Pageable;
+import org.springframework.data.web.PageableDefault;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -24,8 +26,10 @@ public class CategoryController {
     }
 
     @GetMapping
-    public ResponseEntity<List<CategoryResponse>> findAllByUser(@AuthenticationPrincipal User loggedUser) {
-        return ResponseEntity.ok(categoryService.findAllByUser(loggedUser));
+    public ResponseEntity<List<CategoryResponse>> findAllByUser(
+            @AuthenticationPrincipal User loggedUser,
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+        return ResponseEntity.ok(categoryService.findAllByUser(loggedUser, pageable));
     }
 
     @GetMapping("/{id}")
@@ -36,13 +40,17 @@ public class CategoryController {
     }
 
     @GetMapping("/income")
-    public ResponseEntity<List<CategoryResponse>> findIncomesByUser(@AuthenticationPrincipal User loggedUser) {
-        return ResponseEntity.ok(categoryService.findIncomesByUser(loggedUser));
+    public ResponseEntity<List<CategoryResponse>> findIncomesByUser(
+            @AuthenticationPrincipal User loggedUser,
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+        return ResponseEntity.ok(categoryService.findIncomesByUser(loggedUser, pageable));
     }
 
     @GetMapping("/expense")
-    public ResponseEntity<List<CategoryResponse>> findExpensesByUser(@AuthenticationPrincipal User loggedUser) {
-        return ResponseEntity.ok(categoryService.findExpensesByUser(loggedUser));
+    public ResponseEntity<List<CategoryResponse>> findExpensesByUser(
+            @AuthenticationPrincipal User loggedUser,
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+        return ResponseEntity.ok(categoryService.findExpensesByUser(loggedUser, pageable));
     }
 
     @PostMapping
@@ -56,20 +64,20 @@ public class CategoryController {
 
     @PatchMapping("/{id}")
     public ResponseEntity<CategoryResponse> updateCategory(
-            @PathVariable Long categoryId,
+            @PathVariable Long id,
             @Valid @RequestBody CategoryUpdateRequest categoryUpdateRequest,
             @AuthenticationPrincipal User loggedUser) {
 
-        CategoryResponse updateCategory = categoryService.updateCategory(categoryId, categoryUpdateRequest.newName(), loggedUser);
+        CategoryResponse updateCategory = categoryService.updateCategory(id, categoryUpdateRequest.newName(), loggedUser);
         return ResponseEntity.ok(updateCategory);
     }
 
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteCategory(
-            @PathVariable Long categoryId,
+            @PathVariable Long id,
             @AuthenticationPrincipal User loggedUser) {
 
-        categoryService.deleteCategory(categoryId, loggedUser);
+        categoryService.deleteCategory(id, loggedUser);
         return ResponseEntity.noContent().build();
     }
 }
