@@ -15,5 +15,13 @@ public record UpdateUserRequest(
         @Size(max = 72, message = "Current password is too long")
         @MaxUtf8Bytes(value = 72, message = "Current password is too long")
         String currentPassword
+
 ) {
+    public boolean changesPassword() {
+        return password != null && !password.isBlank();
+    }
+
+    public boolean changesName() {
+        return name != null && !name.isBlank();
+    }
 }

@@ -1,11 +1,13 @@
 package dev.Tributino.FinSight.domain;
 
 import dev.Tributino.FinSight.enums.Role;
+import dev.Tributino.FinSight.exception.IncorrectCurrentPasswordException;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.springframework.security.core.GrantedAuthority;
 import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
@@ -70,11 +72,6 @@ public class User implements UserDetails {
         this.role = newRole;
     }
 
-    public void changePassword(String newPassword) {
-        validatePassword(newPassword);
-        this.password = newPassword;
-    }
-
     private void validateName(String name) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("User name cannot be empty.");
@@ -105,6 +102,30 @@ public class User implements UserDetails {
         if (this.enabled) {
             this.enabled = false;
             this.tokenVersion++;
+        }
+    }
+
+    public void changePassword(String newEncodedPassword) {
+        validatePassword(newEncodedPassword);
+        this.password = newEncodedPassword;
+        this.tokenVersion++;
+    }
+
+    public boolean matchesPassword(String rawPassword, PasswordEncoder encoder) {
+        return rawPassword != null && encoder.matches(rawPassword, this.password);
+    }
+
+    public void changePassword(String currentRawPassword, String newRawPassword, PasswordEncoder encoder) {
+        if (!matchesPassword(currentRawPassword, encoder)) {
+            throw new IncorrectCurrentPasswordException();
+        }
+        changePassword(encoder.encode(newRawPassword));
+    }
+
+    public void ensureCanBeDeleted() {
+        if (role == Role.ADMIN) {
+            throw new IllegalStateException("Administrators cannot delete their own account. "
+                    + "Ask another administrator to demote you first.");
         }
     }
 

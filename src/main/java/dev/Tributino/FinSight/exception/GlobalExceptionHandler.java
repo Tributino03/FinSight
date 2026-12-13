@@ -353,4 +353,9 @@ public class GlobalExceptionHandler {
                 .status(status)
                 .body(new ErrorResponse(status.value(), message, LocalDateTime.now()));
     }
+
+    @ExceptionHandler(IncorrectCurrentPasswordException.class)
+    public ResponseEntity<ErrorResponse> handleIncorrectCurrentPassword(IncorrectCurrentPasswordException ex) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
 }

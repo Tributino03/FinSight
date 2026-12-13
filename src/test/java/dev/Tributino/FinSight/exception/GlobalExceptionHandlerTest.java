@@ -314,6 +314,17 @@ class GlobalExceptionHandlerTest {
                 response.getBody().message());
     }
 
+    @Test
+    @DisplayName("Should return 400 with a fixed message for an incorrect current password")
+    void shouldReturn400ForIncorrectCurrentPassword() {
+        ResponseEntity<ErrorResponse> response =
+                handler.handleIncorrectCurrentPassword(new IncorrectCurrentPasswordException());
+
+        assertEquals(400, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("Current password is incorrect.", response.getBody().message());
+    }
+
     private MethodArgumentNotValidException createValidationException(
             BeanPropertyBindingResult bindingResult
     ) {
