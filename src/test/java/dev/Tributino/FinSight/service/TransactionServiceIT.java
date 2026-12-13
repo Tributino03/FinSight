@@ -1,5 +1,6 @@
 package dev.Tributino.FinSight.service;
 
+import dev.Tributino.FinSight.config.TestcontainersConfig;
 import dev.Tributino.FinSight.domain.Account;
 import dev.Tributino.FinSight.domain.Category;
 import dev.Tributino.FinSight.domain.Transaction;
@@ -16,6 +17,7 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.bean.override.mockito.MockitoSpyBean;
 
@@ -29,6 +31,7 @@ import static org.mockito.Mockito.doThrow;
 
 @SpringBootTest
 @ActiveProfiles("test")
+@Import(TestcontainersConfig.class)
 class TransactionServiceIT {
 
     @Autowired
