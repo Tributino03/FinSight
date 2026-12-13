@@ -3,6 +3,7 @@ package dev.Tributino.FinSight.service;
 import dev.Tributino.FinSight.dto.ratelimiter.RateLimitProperties;
 import dev.Tributino.FinSight.dto.ratelimiter.RateLimitProperties.Bucket;
 import dev.Tributino.FinSight.dto.ratelimiter.RateLimitProperties.Rule;
+import dev.Tributino.FinSight.exception.RateLimiterUnavailableException;
 import dev.Tributino.FinSight.exception.TooManyRequestsException;
 import dev.Tributino.FinSight.service.RateLimiterService.Decision;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -33,6 +34,7 @@ class AuthRateLimitServiceTest {
 
     private static final Rule RULE = new Rule(5, Duration.ofMinutes(15), true);
     private static final Rule REGISTER_RULE = new Rule(10, Duration.ofHours(1), true);
+    private static final Rule PASSWORD_CHANGE_RULE = new Rule(3, Duration.ofMinutes(10), true);
 
     @Mock
     private RateLimiterService limiter;
@@ -43,7 +45,7 @@ class AuthRateLimitServiceTest {
     @BeforeEach
     void setUp() {
         RateLimitProperties props = new RateLimitProperties(
-                RULE, RULE, RULE, RULE, RULE, RULE, REGISTER_RULE,
+                RULE, RULE, RULE, RULE, RULE, RULE, REGISTER_RULE, PASSWORD_CHANGE_RULE,
                 new Bucket(20, 60, Duration.ofMinutes(1), false));
 
         registry = new SimpleMeterRegistry();
@@ -175,6 +177,71 @@ class AuthRateLimitServiceTest {
 
             assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "register_ip").counter().count())
                     .isEqualTo(1.0);
+        }
+    }
+
+    @Nested
+    @DisplayName("password change")
+    class PasswordChange {
+
+        @Test
+        @DisplayName("should block when the user's failure counter is exhausted and count the metric")
+        void blocksByUser() {
+            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.deny(200));
+
+            assertThatThrownBy(() -> service.checkPasswordChange(7L))
+                    .isInstanceOf(TooManyRequestsException.class)
+                    .satisfies(ex -> assertThat(((TooManyRequestsException) ex).getRetryAfterSeconds()).isEqualTo(200));
+
+            assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "password_change_user").counter().count())
+                    .isEqualTo(1.0);
+        }
+
+        @Test
+        @DisplayName("should not throw while within the limit")
+        void allowsWithinLimit() {
+            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.allow());
+
+            service.checkPasswordChange(7L);
+        }
+
+        @Test
+        @DisplayName("failure is recorded and success resets the user's counter")
+        void recordsFailureAndResetsOnSuccess() {
+            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.allow());
+
+            service.recordPasswordChangeFailure(7L);
+            service.recordPasswordChangeSuccess(7L);
+
+            verify(limiter).recordAttempt("rate:pwchange:user:7", PASSWORD_CHANGE_RULE);
+            verify(limiter).reset("rate:pwchange:user:7");
+        }
+
+        @Test
+        @DisplayName("reports 'locked now' only once per window")
+        void lockedNowOnlyOnce() {
+            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.deny(60));
+            when(limiter.tryMarkOnce("rate:pwchange:alert:7", PASSWORD_CHANGE_RULE.window())).thenReturn(true, false);
+
+            assertThat(service.recordPasswordChangeFailure(7L)).isTrue();
+            assertThat(service.recordPasswordChangeFailure(7L)).isFalse();
+        }
+
+        @Test
+        @DisplayName("does not report 'locked' nor set the marker while attempts remain")
+        void notLockedYet() {
+            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.allow());
+
+            assertThat(service.recordPasswordChangeFailure(7L)).isFalse();
+            verify(limiter, never()).tryMarkOnce(any(), any());
+        }
+
+        @Test
+        @DisplayName("a Redis outage while checking the counter never turns a 400 into a 503")
+        void outageIsSwallowed() {
+            when(limiter.peek(any(), any())).thenThrow(new RateLimiterUnavailableException(new RuntimeException("down")));
+
+            assertThat(service.recordPasswordChangeFailure(7L)).isFalse();
         }
     }
 }

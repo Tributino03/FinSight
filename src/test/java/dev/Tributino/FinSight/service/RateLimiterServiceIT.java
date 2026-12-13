@@ -193,5 +193,35 @@ class RateLimiterServiceIT extends AbstractRateLimitIT {
 
             return new RateLimiterService(template, new RateLimitMetrics(new SimpleMeterRegistry()));
         }
+
+        @Test
+        @DisplayName("tryMarkOnce never throws and returns false when Redis is down")
+        void markerFailsQuietly() {
+            assertThat(limiterWithDeadRedis().tryMarkOnce("k", Duration.ofMinutes(1))).isFalse();
+        }
+    }
+
+    @Nested
+    @DisplayName("one-shot marker")
+    class OneShotMarker {
+
+        @Test
+        @DisplayName("Only the first caller wins within the TTL, and the marker expires")
+        void firstWinsThenExpires() throws Exception {
+            assertThat(limiter.tryMarkOnce("m", Duration.ofSeconds(1))).isTrue();
+            assertThat(limiter.tryMarkOnce("m", Duration.ofSeconds(1))).isFalse();
+
+            assertThat(eventually(Duration.ofSeconds(5), () -> limiter.tryMarkOnce("m", Duration.ofSeconds(1))))
+                    .as("the marker must expire").isTrue();
+        }
+
+        @Test
+        @DisplayName("Exactly one of 50 simultaneous callers wins")
+        void atomicUnderConcurrency() throws Exception {
+            long winners = runConcurrently(50, () -> limiter.tryMarkOnce("m", Duration.ofMinutes(1)))
+                    .stream().filter(o -> Boolean.TRUE.equals(o.value())).count();
+
+            assertThat(winners).isEqualTo(1);
+        }
     }
 }

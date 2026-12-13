@@ -10,6 +10,7 @@ import org.springframework.data.redis.core.StringRedisTemplate;
 import org.springframework.data.redis.core.script.DefaultRedisScript;
 import org.springframework.stereotype.Service;
 
+import java.time.Duration;
 import java.util.List;
 import java.util.concurrent.TimeUnit;
 
@@ -161,5 +162,14 @@ public class RateLimiterService {
         }
         log.error("Rate limiter unavailable, allowing request (fail-open)", ex);
         return Decision.allow();
+    }
+
+    public boolean tryMarkOnce(String key, Duration ttl) {
+        try {
+            return Boolean.TRUE.equals(redis.opsForValue().setIfAbsent(key, "1", ttl));
+        } catch (DataAccessException ex) {
+            log.error("Failed to set one-shot marker (best-effort)", ex);
+            return false;
+        }
     }
 }

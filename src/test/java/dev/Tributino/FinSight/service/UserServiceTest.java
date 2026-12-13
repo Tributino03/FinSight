@@ -19,6 +19,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import dev.Tributino.FinSight.exception.IncorrectCurrentPasswordException;
+import dev.Tributino.FinSight.exception.TooManyRequestsException;
+import org.mockito.InOrder;
 
 import java.util.Optional;
 
@@ -44,6 +47,9 @@ class UserServiceTest {
 
     @Mock
     private EmailService emailService;
+
+    @Mock
+    private AuthRateLimitService authRateLimitService;
 
     @InjectMocks
     private UserService userService;
@@ -182,91 +188,99 @@ class UserServiceTest {
     class Update {
 
         @BeforeEach
-        void stubSave() {
+        void stub() {
             lenient().when(userRepository.save(user)).thenReturn(user);
-            lenient().when(user.getPassword()).thenReturn("storedHash");
+            lenient().when(user.getId()).thenReturn(1L);
+            lenient().when(user.getEmail()).thenReturn("u@finsight.dev");
+            lenient().when(user.getName()).thenReturn("User");
         }
 
         @Test
-        @DisplayName("should update name and password and revoke all tokens when the current password matches")
-        void shouldUpdateNameAndPasswordWhenProvided() {
-            UpdateUserRequest request = new UpdateUserRequest("Updated Name", "newPassword", "current");
+        @DisplayName("should check the limit, change password through the entity, reset the counter, then update the name")
+        void passwordAndName() {
             UserResponse response = mock(UserResponse.class);
-
-            when(passwordEncoder.matches("current", "storedHash")).thenReturn(true);
-            when(passwordEncoder.encode("newPassword")).thenReturn("hashedNewPassword");
             when(userMapper.toResponse(user)).thenReturn(response);
 
-            UserResponse result = userService.update(user, request);
+            UserResponse result = userService.update(user, new UpdateUserRequest("Updated Name", "newPassword", "current"));
 
             assertThat(result).isSameAs(response);
-            verify(user).updateName("Updated Name");
-            verify(user).changePassword("hashedNewPassword");
-            verify(user).revokeAllTokens();
-            verify(userRepository).save(user);
+            InOrder order = inOrder(authRateLimitService, user, userRepository);
+            order.verify(authRateLimitService).checkPasswordChange(1L);
+            order.verify(user).changePassword("current", "newPassword", passwordEncoder);
+            order.verify(authRateLimitService).recordPasswordChangeSuccess(1L);
+            order.verify(user).updateName("Updated Name");
+            order.verify(userRepository).save(user);
         }
 
         @Test
-        @DisplayName("should revoke all tokens when only the password changes")
-        void passwordChangeRevokesTokens() {
-            when(passwordEncoder.matches("current", "storedHash")).thenReturn(true);
-            when(passwordEncoder.encode("newPassword")).thenReturn("hashed");
-
-            userService.update(user, new UpdateUserRequest(null, "newPassword", "current"));
-
-            verify(user).changePassword("hashed");
-            verify(user).revokeAllTokens();
-            verify(user, never()).updateName(any());
-        }
-
-        @Test
-        @DisplayName("should refuse a wrong current password and change nothing")
+        @DisplayName("should record the failure, change nothing and rethrow when the current password is wrong")
         void wrongCurrentPassword() {
-            when(passwordEncoder.matches("wrong", "storedHash")).thenReturn(false);
+            doThrow(new IncorrectCurrentPasswordException())
+                    .when(user).changePassword("wrong", "newPassword", passwordEncoder);
 
-            assertThatThrownBy(() ->
-                    userService.update(user, new UpdateUserRequest("Updated Name", "newPassword", "wrong")))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Current password is incorrect.");
+            assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest("Updated Name", "newPassword", "wrong")))
+                    .isInstanceOf(IncorrectCurrentPasswordException.class);
 
+            verify(authRateLimitService).recordPasswordChangeFailure(1L);
+            verify(authRateLimitService, never()).recordPasswordChangeSuccess(any());
             verify(user, never()).updateName(any());
-            verify(user, never()).changePassword(any());
-            verify(user, never()).revokeAllTokens();
             verify(userRepository, never()).save(any());
+            verifyNoInteractions(emailService);
         }
 
         @Test
-        @DisplayName("should refuse a missing current password without even calling the encoder")
-        void missingCurrentPassword() {
-            assertThatThrownBy(() ->
-                    userService.update(user, new UpdateUserRequest(null, "newPassword", null)))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("Current password is incorrect.");
+        @DisplayName("should send the alert email only for the failure that locks the user out")
+        void lockoutSendsAlert() {
+            doThrow(new IncorrectCurrentPasswordException())
+                    .when(user).changePassword(any(), any(), any());
+            when(authRateLimitService.recordPasswordChangeFailure(1L)).thenReturn(true);
 
-            verify(passwordEncoder, never()).matches(any(), any());
-            verify(user, never()).changePassword(any());
-            verify(user, never()).revokeAllTokens();
+            assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest(null, "newPassword", "wrong")))
+                    .isInstanceOf(IncorrectCurrentPasswordException.class);
+
+            verify(emailService).sendPasswordChangeAlertEmail("u@finsight.dev", "User");
         }
 
         @Test
-        @DisplayName("should NOT require the current password, revoke tokens or touch the encoder when only the name changes")
-        void nameOnlyKeepsSessions() {
+        @DisplayName("an alert email failure must not mask the original error")
+        void alertFailureDoesNotMaskError() {
+            doThrow(new IncorrectCurrentPasswordException()).when(user).changePassword(any(), any(), any());
+            when(authRateLimitService.recordPasswordChangeFailure(1L)).thenReturn(true);
+            doThrow(new IllegalStateException("SMTP down")).when(emailService).sendPasswordChangeAlertEmail(any(), any());
+
+            assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest(null, "newPassword", "wrong")))
+                    .isInstanceOf(IncorrectCurrentPasswordException.class);
+        }
+
+        @Test
+        @DisplayName("should not touch the entity when the user is rate limited")
+        void rateLimited() {
+            doThrow(new TooManyRequestsException(60)).when(authRateLimitService).checkPasswordChange(1L);
+
+            assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest(null, "newPassword", "current")))
+                    .isInstanceOf(TooManyRequestsException.class);
+
+            verify(user, never()).changePassword(any(), any(), any());
+            verify(authRateLimitService, never()).recordPasswordChangeFailure(any());
+        }
+
+        @Test
+        @DisplayName("name-only change never touches the limiter, the encoder or the password")
+        void nameOnly() {
             userService.update(user, new UpdateUserRequest("Updated Name", null, null));
 
             verify(user).updateName("Updated Name");
-            verify(user, never()).changePassword(any());
-            verify(user, never()).revokeAllTokens();
-            verifyNoInteractions(passwordEncoder);
+            verify(user, never()).changePassword(any(), any(), any());
+            verifyNoInteractions(authRateLimitService, passwordEncoder);
         }
 
         @Test
-        @DisplayName("should ignore a blank password without requiring the current one or revoking tokens")
-        void blankPasswordIsIgnored() {
+        @DisplayName("a blank password is treated as 'not changing the password'")
+        void blankPasswordIgnored() {
             userService.update(user, new UpdateUserRequest(null, "   ", null));
 
-            verify(user, never()).changePassword(any());
-            verify(user, never()).revokeAllTokens();
-            verifyNoInteractions(passwordEncoder);
+            verify(user, never()).changePassword(any(), any(), any());
+            verifyNoInteractions(authRateLimitService);
         }
     }
 
@@ -284,22 +298,22 @@ class UserServiceTest {
         }
 
         @Test
-        @DisplayName("should delete a regular user")
-        void regularUser() {
-            when(persisted.getRole()).thenReturn(Role.USER);
-
+        @DisplayName("should ask the persisted entity whether it can be deleted, then delete it")
+        void deletes() {
             userService.delete(user);
 
-            verify(userRepository).delete(persisted);
+            InOrder order = inOrder(persisted, userRepository);
+            order.verify(persisted).ensureCanBeDeleted();
+            order.verify(userRepository).delete(persisted);
         }
 
         @Test
-        @DisplayName("should refuse to delete an admin, using the persisted role and not the stale principal")
-        void adminIsRefused() {
-            when(persisted.getRole()).thenReturn(Role.ADMIN);
+        @DisplayName("should not delete when the entity refuses (admin)")
+        void refused() {
+            doThrow(new IllegalStateException("Administrators cannot delete their own account."))
+                    .when(persisted).ensureCanBeDeleted();
 
-            assertThatThrownBy(() -> userService.delete(user))
-                    .isInstanceOf(IllegalStateException.class);
+            assertThatThrownBy(() -> userService.delete(user)).isInstanceOf(IllegalStateException.class);
 
             verify(userRepository, never()).delete(any());
         }

@@ -2,6 +2,7 @@ package dev.Tributino.FinSight.service;
 
 import dev.Tributino.FinSight.dto.ratelimiter.RateLimitProperties;
 import dev.Tributino.FinSight.exception.InternalProcessingException;
+import dev.Tributino.FinSight.exception.RateLimiterUnavailableException;
 import dev.Tributino.FinSight.exception.TooManyRequestsException;
 import dev.Tributino.FinSight.service.RateLimiterService.Decision;
 import org.springframework.stereotype.Service;
@@ -23,6 +24,10 @@ public class AuthRateLimitService {
         this.limiter = limiter;
         this.props = props;
         this.metrics = metrics;
+    }
+
+    public void checkRegister(String ip) {
+        enforce(limiter.consume("rate:register:ip:" + ip, props.registerIp()), "register_ip");
     }
 
     public void checkLogin(String ip, String email) {
@@ -81,4 +86,33 @@ public class AuthRateLimitService {
             throw new InternalProcessingException("SHA-256 algorithm not available", ex);
         }
     }
+
+    public void checkPasswordChange(Long userId) {
+        enforce(limiter.peek(passwordChangeKey(userId), props.passwordChangeUser()), "password_change_user");
+    }
+
+    public boolean recordPasswordChangeFailure(Long userId) {
+        String key = passwordChangeKey(userId);
+        RateLimitProperties.Rule rule = props.passwordChangeUser();
+
+        limiter.recordAttempt(key, rule);
+
+        try {
+            if (limiter.peek(key, rule).allowed()) {
+                return false;
+            }
+        } catch (RateLimiterUnavailableException ex) {
+            return false;
+        }
+        return limiter.tryMarkOnce("rate:pwchange:alert:" + userId, rule.window());
+    }
+
+    public void recordPasswordChangeSuccess(Long userId) {
+        limiter.reset(passwordChangeKey(userId));
+    }
+
+    private String passwordChangeKey(Long userId) {
+        return "rate:pwchange:user:" + userId;
+    }
+
 }

@@ -24,15 +24,18 @@ public class EmailService {
     private final JavaMailSender mailSender;
     private final String fromAddress;
     private final String resetPasswordBaseUrl;
+    private final String forgotPasswordUrl;
 
     public EmailService(
             JavaMailSender mailSender,
             @Value("${app.mail.from}") String fromAddress,
-            @Value("${app.frontend.reset-password-url}") String resetPasswordBaseUrl
+            @Value("${app.frontend.reset-password-url}") String resetPasswordBaseUrl,
+            @Value("${app.frontend.forgot-password-url}") String forgotPasswordUrl
     ) {
         this.mailSender = mailSender;
         this.fromAddress = fromAddress;
         this.resetPasswordBaseUrl = resetPasswordBaseUrl;
+        this.forgotPasswordUrl = forgotPasswordUrl;
     }
 
     public void sendPasswordResetEmail(String toEmail, String rawToken, Duration ttl) {
@@ -138,6 +141,38 @@ public class EmailService {
 
         deliver(toEmail, "FinSight — Tentativa de cadastro com seu e-mail", plainText, htmlBody,
                 "account-already-exists email");
+    }
+
+    @Async
+    public void sendPasswordChangeAlertEmail(String toEmail, String name) {
+        String plainText = """
+        Olá, %s!
+
+        Detectamos várias tentativas de alterar a senha da sua conta FinSight com a senha atual incorreta.
+        Se não foi você, redefina sua senha agora para encerrar todas as sessões ativas:
+
+        %s
+
+        Se foi você, pode ignorar este e-mail.
+        """.formatted(name, forgotPasswordUrl);
+
+        String htmlBody = """
+        <div style="font-family: Arial, sans-serif; max-width: 520px; margin: 0 auto; color: #1f2937;">
+            <h2>Atividade suspeita na sua conta</h2>
+            <p>Olá, <strong>%s</strong>!</p>
+            <p>Detectamos várias tentativas de alterar a senha da sua conta com a senha atual incorreta.</p>
+            <p>Se não foi você, redefina sua senha agora. Isso encerra todas as sessões ativas.</p>
+            <p style="margin: 24px 0;">
+                <a href="%s" style="background-color: #111827; color: #ffffff; padding: 12px 20px; text-decoration: none; border-radius: 6px; display: inline-block;">
+                    Redefinir minha senha
+                </a>
+            </p>
+            <p style="font-size: 12px; color: #6b7280;">Se foi você, pode ignorar este e-mail.</p>
+        </div>
+        """.formatted(HtmlUtils.htmlEscape(name), forgotPasswordUrl);
+
+        deliver(toEmail, "FinSight — Atividade suspeita na sua conta", plainText, htmlBody,
+                "password-change alert email");
     }
 
     private void deliver(String toEmail, String subject, String plainText, String htmlBody, String description) {

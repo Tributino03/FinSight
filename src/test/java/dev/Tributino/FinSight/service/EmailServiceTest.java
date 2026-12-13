@@ -34,6 +34,7 @@ class EmailServiceTest {
     private static final String FROM_ADDRESS = "no-reply@finsight.dev";
     private static final String RESET_BASE_URL = "http://localhost:3000/reset-password";
     private static final String RAW_TOKEN = "secretTokenValue123456789";
+    private static final String FORGOT_URL = "http://localhost:3000/forgot-password";
 
     @Mock
     private JavaMailSender mailSender;
@@ -42,7 +43,7 @@ class EmailServiceTest {
 
     @BeforeEach
     void setUp() {
-        emailService = new EmailService(mailSender, FROM_ADDRESS, RESET_BASE_URL);
+        emailService = new EmailService(mailSender, FROM_ADDRESS, RESET_BASE_URL, FORGOT_URL);
         when(mailSender.createMimeMessage()).thenReturn(new MimeMessage((Session) null));
     }
 
@@ -273,6 +274,66 @@ class EmailServiceTest {
             assertThat(output.getOut())
                     .contains("Failed to send account-already-exists email to j***@x.com")
                     .doesNotContain("joao@x.com");
+        }
+    }
+
+    @Nested
+    @DisplayName("sendPasswordChangeAlertEmail")
+    class PasswordChangeAlertEmail {
+
+        @Test
+        @DisplayName("Should send to the owner with the forgot-password link and no token")
+        void sendsAlertWithForgotLinkAndNoToken() throws Exception {
+            emailService.sendPasswordChangeAlertEmail("joao@x.com", "João");
+
+            ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mailSender).send(captor.capture());
+            MimeMessage sent = captor.getValue();
+
+            assertThat(sent.getRecipients(Message.RecipientType.TO))
+                    .extracting(a -> ((InternetAddress) a).getAddress())
+                    .containsExactly("joao@x.com");
+            assertThat(sent.getSubject()).isEqualTo("FinSight — Atividade suspeita na sua conta");
+
+            ExtractedContent content = extractContent(sent);
+            assertThat(content.plainText()).contains(FORGOT_URL).doesNotContain("token=");
+            assertThat(content.html()).contains("href=\"" + FORGOT_URL + "\"").doesNotContain("token=");
+        }
+
+        @Test
+        @DisplayName("Should HTML-escape the user-controlled name")
+        void escapesName() throws Exception {
+            emailService.sendPasswordChangeAlertEmail("joao@x.com", "<script>alert(1)</script>");
+
+            ArgumentCaptor<MimeMessage> captor = ArgumentCaptor.forClass(MimeMessage.class);
+            verify(mailSender).send(captor.capture());
+
+            assertThat(extractContent(captor.getValue()).html())
+                    .doesNotContain("<script>")
+                    .contains("&lt;script&gt;");
+        }
+
+        @Test
+        @DisplayName("Should log only the masked email")
+        void logsMaskedEmail(CapturedOutput output) {
+            emailService.sendPasswordChangeAlertEmail("joao@x.com", "João");
+
+            assertThat(output.getOut())
+                    .contains("Sent password-change alert email to j***@x.com")
+                    .doesNotContain("joao@x.com");
+        }
+
+        @Test
+        @DisplayName("Should throw IllegalStateException and log the masked email when send fails")
+        void throwsWhenSendFails(CapturedOutput output) {
+            doThrow(new MailSendException("SMTP server unreachable"))
+                    .when(mailSender).send(any(MimeMessage.class));
+
+            assertThatThrownBy(() -> emailService.sendPasswordChangeAlertEmail("joao@x.com", "João"))
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessage("Could not send password-change alert email");
+
+            assertThat(output.getOut()).doesNotContain("joao@x.com");
         }
     }
 }

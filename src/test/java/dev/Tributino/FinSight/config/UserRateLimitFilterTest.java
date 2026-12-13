@@ -62,7 +62,7 @@ class UserRateLimitFilterTest {
     @BeforeEach
     void setUp() {
         Rule rule = new Rule(5, Duration.ofMinutes(15), true);
-        RateLimitProperties props = new RateLimitProperties(rule, rule, rule, rule, rule, rule, rule, BUCKET);
+        RateLimitProperties props = new RateLimitProperties(rule, rule, rule, rule, rule, rule, rule, rule, BUCKET);
 
         registry = new SimpleMeterRegistry();
         filter = new UserRateLimitFilter(limiter, props, new RateLimitMetrics(registry), exceptionResolver);

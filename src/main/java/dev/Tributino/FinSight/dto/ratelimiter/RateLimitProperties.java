@@ -13,6 +13,7 @@ public record RateLimitProperties(
         Rule resetIp,
         Rule resetFailuresIp,
         Rule registerIp,
+        Rule passwordChangeUser,
         Bucket general
 ) {
     public record Rule(int maxAttempts, Duration window, boolean failClosed) {}

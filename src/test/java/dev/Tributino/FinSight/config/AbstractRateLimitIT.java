@@ -36,7 +36,10 @@ import org.springframework.test.context.bean.override.mockito.MockitoBean;
         "app.rate-limit.general.fail-closed=false",
         "app.rate-limit.register-ip.max-attempts=10",
         "app.rate-limit.register-ip.window=1h",
-        "app.rate-limit.register-ip.fail-closed=true"
+        "app.rate-limit.register-ip.fail-closed=true",
+        "app.rate-limit.password-change-user.max-attempts=5",
+        "app.rate-limit.password-change-user.window=15m",
+        "app.rate-limit.password-change-user.fail-closed=true"
 })
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
