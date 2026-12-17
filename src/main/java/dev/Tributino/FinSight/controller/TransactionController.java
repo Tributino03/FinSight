@@ -7,6 +7,8 @@ import dev.Tributino.FinSight.dto.transaction.TransactionUpdateRequest;
 import dev.Tributino.FinSight.enums.TransactionType;
 import dev.Tributino.FinSight.service.IdempotencyService;
 import dev.Tributino.FinSight.service.TransactionService;
+import dev.Tributino.FinSight.validation.AllowedSort;
+import dev.Tributino.FinSight.validation.SortScope;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -39,7 +41,9 @@ public class TransactionController {
     @GetMapping
     public ResponseEntity<List<TransactionResponse>> findAllByUser(
             @AuthenticationPrincipal User loggedUser,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+            @AllowedSort(SortScope.TRANSACTION)
+            @PageableDefault(size = 10, sort = "id") Pageable pageable)
+    {
 
         return ResponseEntity.ok(
                 transactionService.findAllByUser(loggedUser, pageable)
@@ -60,7 +64,9 @@ public class TransactionController {
     public ResponseEntity<List<TransactionResponse>> findByAccountId(
             @PathVariable Long accountId,
             @AuthenticationPrincipal User loggedUser,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+            @AllowedSort(SortScope.TRANSACTION)
+            @PageableDefault(size = 10, sort = "id") Pageable pageable)
+    {
 
         return ResponseEntity.ok(
                 transactionService.findByAccountId(accountId, loggedUser, pageable)
@@ -73,7 +79,9 @@ public class TransactionController {
             @RequestParam LocalDateTime startDate,
             @RequestParam LocalDateTime endDate,
             @AuthenticationPrincipal User loggedUser,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+            @AllowedSort(SortScope.TRANSACTION)
+            @PageableDefault(size = 10, sort = "id") Pageable pageable)
+    {
 
         return ResponseEntity.ok(
                 transactionService.filterTransactionsByAccountAndDate(
@@ -90,7 +98,9 @@ public class TransactionController {
     public ResponseEntity<List<TransactionResponse>> findByCategoryId(
             @PathVariable Long categoryId,
             @AuthenticationPrincipal User loggedUser,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+            @AllowedSort(SortScope.TRANSACTION)
+            @PageableDefault(size = 10, sort = "id") Pageable pageable)
+    {
 
         return ResponseEntity.ok(
                 transactionService.findByCategoryId(categoryId, loggedUser, pageable)
@@ -101,7 +111,9 @@ public class TransactionController {
     public ResponseEntity<List<TransactionResponse>> findByTransactionType(
             @RequestParam TransactionType transactionType,
             @AuthenticationPrincipal User loggedUser,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+            @AllowedSort(SortScope.TRANSACTION)
+            @PageableDefault(size = 10, sort = "id") Pageable pageable)
+    {
 
         return ResponseEntity.ok(
                 transactionService.findByTransactionType(

@@ -325,6 +325,16 @@ class GlobalExceptionHandlerTest {
         assertEquals("Current password is incorrect.", response.getBody().message());
     }
 
+    @Test
+    @DisplayName("Should return 400 with a fixed message for an invalid sort")
+    void shouldReturn400ForInvalidSort() {
+        ResponseEntity<ErrorResponse> response = handler.handleInvalidSort(new InvalidSortException());
+
+        assertEquals(400, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("Invalid sort parameter.", response.getBody().message());
+    }
+
     private MethodArgumentNotValidException createValidationException(
             BeanPropertyBindingResult bindingResult
     ) {

@@ -358,4 +358,9 @@ public class GlobalExceptionHandler {
     public ResponseEntity<ErrorResponse> handleIncorrectCurrentPassword(IncorrectCurrentPasswordException ex) {
         return error(HttpStatus.BAD_REQUEST, ex.getMessage());
     }
+
+    @ExceptionHandler(InvalidSortException.class)
+    public ResponseEntity<ErrorResponse> handleInvalidSort(InvalidSortException ex) {
+        return error(HttpStatus.BAD_REQUEST, ex.getMessage());
+    }
 }

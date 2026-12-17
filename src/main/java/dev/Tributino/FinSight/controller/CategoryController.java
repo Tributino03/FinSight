@@ -5,6 +5,8 @@ import dev.Tributino.FinSight.dto.category.CategoryRequest;
 import dev.Tributino.FinSight.dto.category.CategoryResponse;
 import dev.Tributino.FinSight.dto.category.CategoryUpdateRequest;
 import dev.Tributino.FinSight.service.CategoryService;
+import dev.Tributino.FinSight.validation.AllowedSort;
+import dev.Tributino.FinSight.validation.SortScope;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
@@ -28,7 +30,9 @@ public class CategoryController {
     @GetMapping
     public ResponseEntity<List<CategoryResponse>> findAllByUser(
             @AuthenticationPrincipal User loggedUser,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+            @AllowedSort(SortScope.TRANSACTION)
+            @PageableDefault(size = 10, sort = "id") Pageable pageable
+    ) {
         return ResponseEntity.ok(categoryService.findAllByUser(loggedUser, pageable));
     }
 
@@ -42,6 +46,7 @@ public class CategoryController {
     @GetMapping("/income")
     public ResponseEntity<List<CategoryResponse>> findIncomesByUser(
             @AuthenticationPrincipal User loggedUser,
+            @AllowedSort(SortScope.TRANSACTION)
             @PageableDefault(size = 10, sort = "id") Pageable pageable) {
         return ResponseEntity.ok(categoryService.findIncomesByUser(loggedUser, pageable));
     }
@@ -49,7 +54,9 @@ public class CategoryController {
     @GetMapping("/expense")
     public ResponseEntity<List<CategoryResponse>> findExpensesByUser(
             @AuthenticationPrincipal User loggedUser,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+            @AllowedSort(SortScope.TRANSACTION)
+            @PageableDefault(size = 10, sort = "id") Pageable pageable
+    ) {
         return ResponseEntity.ok(categoryService.findExpensesByUser(loggedUser, pageable));
     }
 

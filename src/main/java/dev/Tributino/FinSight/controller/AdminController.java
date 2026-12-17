@@ -6,6 +6,8 @@ import dev.Tributino.FinSight.dto.user.UserRoleUpdateRequest;
 import dev.Tributino.FinSight.dto.user.UserStatusUpdateRequest;
 import dev.Tributino.FinSight.enums.Role;
 import dev.Tributino.FinSight.service.AdminService;
+import dev.Tributino.FinSight.validation.AllowedSort;
+import dev.Tributino.FinSight.validation.SortScope;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.Pageable;
@@ -32,7 +34,9 @@ public class AdminController {
             @RequestParam(required = false) String email,
             @RequestParam(required = false) Role role,
             @RequestParam(required = false) Boolean enabled,
-            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
+            @AllowedSort(SortScope.TRANSACTION)
+            @PageableDefault(size = 10, sort = "id") Pageable pageable
+    ) {
 
         Page<AdminUserResponse> users = adminService.listUsers(name, email, role, enabled, pageable);
         return ResponseEntity.ok(users);
