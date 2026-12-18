@@ -34,9 +34,7 @@ public class AdminController {
             @RequestParam(required = false) String email,
             @RequestParam(required = false) Role role,
             @RequestParam(required = false) Boolean enabled,
-            @AllowedSort(SortScope.TRANSACTION)
-            @PageableDefault(size = 10, sort = "id") Pageable pageable
-    ) {
+            @AllowedSort(SortScope.USER) @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
         Page<AdminUserResponse> users = adminService.listUsers(name, email, role, enabled, pageable);
         return ResponseEntity.ok(users);
