@@ -101,8 +101,8 @@ class AdminServiceTest {
         }
 
         @Test
-        @DisplayName("Should normalize empty or blank text filters to null")
-        void shouldNormalizeEmptyOrBlankFiltersToNull() {
+        @DisplayName("Should normalize empty or blank text filters to empty")
+        void shouldNormalizeEmptyOrBlankFiltersToEmpty() {
             String name = "   ";
             String email = "";
             Role role = Role.USER;
@@ -110,8 +110,7 @@ class AdminServiceTest {
 
             Page<User> userPage = new PageImpl<>(List.of(user));
 
-            when(userRepository.findByFilters(null, null, role, enabled, pageable))
-                    .thenReturn(userPage);
+            when(userRepository.findByFilters("", "", role, enabled, pageable)).thenReturn(userPage);
             when(adminMapper.toResponse(user)).thenReturn(mockResponse);
 
             Page<AdminUserResponse> result = adminService.listUsers(name, email, role, enabled, pageable);
@@ -119,7 +118,7 @@ class AdminServiceTest {
             assertNotNull(result);
             assertEquals(1, result.getTotalElements());
 
-            verify(userRepository, times(1)).findByFilters(null, null, role, enabled, pageable);
+            verify(userRepository, times(1)).findByFilters("", "", role, enabled, pageable);
         }
 
         @Test
@@ -127,8 +126,7 @@ class AdminServiceTest {
         void shouldListUsersWhenAllFiltersAreNull() {
             Page<User> userPage = new PageImpl<>(List.of(user));
 
-            when(userRepository.findByFilters(null, null, null, null, pageable))
-                    .thenReturn(userPage);
+            when(userRepository.findByFilters("", "", null, null, pageable)).thenReturn(userPage);
             when(adminMapper.toResponse(user)).thenReturn(mockResponse);
 
             Page<AdminUserResponse> result = adminService.listUsers(null, null, null, null, pageable);
@@ -136,7 +134,7 @@ class AdminServiceTest {
             assertNotNull(result);
             assertEquals(1, result.getTotalElements());
 
-            verify(userRepository, times(1)).findByFilters(null, null, null, null, pageable);
+            verify(userRepository, times(1)).findByFilters("", "", null, null, pageable);
         }
 
         @Test
@@ -144,8 +142,7 @@ class AdminServiceTest {
         void shouldReturnEmptyPageWhenNoUsersFound() {
             Page<User> emptyPage = Page.empty();
 
-            when(userRepository.findByFilters(null, null, Role.ADMIN, true, pageable))
-                    .thenReturn(emptyPage);
+            when(userRepository.findByFilters("", "", Role.ADMIN, true, pageable)).thenReturn(emptyPage);
 
             Page<AdminUserResponse> result = adminService.listUsers(null, null, Role.ADMIN, true, pageable);
 
@@ -153,7 +150,7 @@ class AdminServiceTest {
             assertTrue(result.isEmpty());
             assertEquals(0, result.getTotalElements());
 
-            verify(userRepository, times(1)).findByFilters(null, null, Role.ADMIN, true, pageable);
+            verify(userRepository, times(1)).findByFilters("", "", Role.ADMIN, true, pageable);
             verifyNoInteractions(adminMapper);
         }
     }

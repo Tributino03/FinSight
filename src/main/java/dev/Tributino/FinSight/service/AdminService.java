@@ -208,9 +208,8 @@ public class AdminService {
 
     private String normalizeFilter(String value) {
         if (value == null || value.isBlank()) {
-            return null;
+            return "";
         }
-
         return value.trim();
     }
 }

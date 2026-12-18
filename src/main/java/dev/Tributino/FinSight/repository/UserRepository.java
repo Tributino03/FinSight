@@ -19,8 +19,8 @@ public interface UserRepository extends JpaRepository<User, Long> {
     boolean existsByEmail(String email);
 
     @Query("SELECT u FROM User u WHERE " +
-            "(:name IS NULL OR LOWER(u.name) LIKE LOWER(CONCAT('%', :name, '%'))) AND " +
-            "(:email IS NULL OR LOWER(u.email) LIKE LOWER(CONCAT('%', :email, '%'))) AND " +
+            "LOWER(u.name) LIKE LOWER(CONCAT('%', :name, '%')) AND " +
+            "LOWER(u.email) LIKE LOWER(CONCAT('%', :email, '%')) AND " +
             "(:role IS NULL OR u.role = :role) AND " +
             "(:enabled IS NULL OR u.enabled = :enabled)")
     Page<User> findByFilters(
