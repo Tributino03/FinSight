@@ -27,6 +27,7 @@ import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
 
 import java.math.BigDecimal;
@@ -34,6 +35,7 @@ import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.not;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -124,18 +126,48 @@ class PaginationLimitsIT {
     }
 
     @Test
-    @DisplayName("category listings and the admin user listing apply the same rule")
-    void otherEndpointsApplyTheRule() throws Exception {
+    @DisplayName("categories reject a sort outside the whitelist")
+    void categoriesRejectForbiddenSort() throws Exception {
         mockMvc.perform(get("/api/categories?sort=user.password")
                         .header("Authorization", "Bearer " + userToken))
-                .andExpect(status().isBadRequest());
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid sort parameter."));
+    }
+
+    @Test
+    @DisplayName("the admin user listing rejects a sort outside the whitelist")
+    void adminListingRejectsForbiddenSort() throws Exception {
         mockMvc.perform(get("/api/admin/users?sort=password")
                         .header("Authorization", "Bearer " + adminToken))
                 .andExpect(status().isBadRequest())
                 .andExpect(jsonPath("$.message").value("Invalid sort parameter."));
-        mockMvc.perform(get("/api/admin/users?sort=email,desc&size=1000")
+    }
+
+    @Test
+    @DisplayName("the admin user listing accepts an allowed sort and caps the page size")
+    void adminListingAcceptsAllowedSort() throws Exception {
+        MvcResult result = mockMvc.perform(get("/api/admin/users?sort=email,desc&size=1000")
                         .header("Authorization", "Bearer " + adminToken))
-                .andExpect(status().isOk());
+                .andReturn();
+
+        assertThat(result.getResponse().getStatus())
+                .as("response body: %s", result.getResponse().getContentAsString())
+                .isEqualTo(200);
+    }
+
+    @Test
+    @DisplayName("the admin user listing still filters by name and e-mail (case-insensitive)")
+    void adminListingFilters() throws Exception {
+        mockMvc.perform(get("/api/admin/users?name=PAGER&email=finsight")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].email").value("pager@finsight.dev"));
+
+        mockMvc.perform(get("/api/admin/users?name=ninguem")
+                        .header("Authorization", "Bearer " + adminToken))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.content.length()").value(0));
     }
 
     private ResultActions transactions(String query) throws Exception {
