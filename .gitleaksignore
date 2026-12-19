@@ -1,0 +1,1 @@
+gitleaks detect --source . --log-opts="--all" -v --redact
