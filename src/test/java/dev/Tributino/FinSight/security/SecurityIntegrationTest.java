@@ -18,9 +18,11 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.MediaType;
+import org.springframework.security.access.prepost.PreAuthorize;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.ResultActions;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -41,6 +43,7 @@ class SecurityIntegrationTest {
 
     private static final String PROTECTED_URL = "/api/security-probe";
     private static final String ADMIN_URL = "/api/admin/security-probe";
+    private static final String METHOD_URL = "/api/method-probe";
     private static final String ISSUER = "FinSight API";
 
     @Autowired private MockMvc mockMvc;
@@ -53,12 +56,16 @@ class SecurityIntegrationTest {
     private String secret;
 
     @RestController
-    static class SecurityProbeController {
+    public static class SecurityProbeController {
         @GetMapping(PROTECTED_URL)
         String protectedEndpoint() { return "ok"; }
 
         @GetMapping(ADMIN_URL)
         String adminEndpoint() { return "ok"; }
+
+        @GetMapping("/api/method-probe")
+        @PreAuthorize("hasRole('ADMIN')")
+        public String methodSecured() { return "ok"; }
     }
 
     @Nested
@@ -223,7 +230,7 @@ class SecurityIntegrationTest {
         }
 
         @Test
-        @DisplayName("RED until User.disable() bumps tokenVersion: a token issued before disable/enable stays invalid")
+        @DisplayName("A token issued before disable/enable stays invalid after the user is re-enabled")
         void tokenIssuedBeforeDisableStaysInvalidAfterReEnable() throws Exception {
             User user = saveUser(Role.USER, true);
             String oldToken = tokenService.generateToken(user);
@@ -279,11 +286,19 @@ class SecurityIntegrationTest {
 
             perform(ADMIN_URL, tokenService.generateToken(admin)).andExpect(status().isUnauthorized());
         }
+
+        @Test
+        @DisplayName("@PreAuthorize is enforced (method security enabled): USER gets 403, ADMIN gets 200")
+        void preAuthorizeIsEnforced() throws Exception {
+            User user = saveUser(Role.USER, true);
+            User admin = saveUser(Role.ADMIN, true);
+
+            perform(METHOD_URL, tokenService.generateToken(user)).andExpect(status().isForbidden());
+            perform(METHOD_URL, tokenService.generateToken(admin)).andExpect(status().isOk());
+        }
     }
 
-    // ---------- helpers ----------
-
-    private org.springframework.test.web.servlet.ResultActions perform(String url, String token) throws Exception {
+    private ResultActions perform(String url, String token) throws Exception {
         return mockMvc.perform(get(url).header("Authorization", bearer(token)));
     }
 

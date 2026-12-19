@@ -9,6 +9,9 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.NullAndEmptySource;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -20,6 +23,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -130,6 +134,31 @@ class TokenServiceTest {
             DecodedJWT decodedJWT = tokenService.decodeToken(tokenWithDifferentIssuer);
 
             assertThat(decodedJWT).isNull();
+        }
+    }
+
+    @Nested
+    @DisplayName("secret validation")
+    class SecretValidation {
+
+        @ParameterizedTest
+        @NullAndEmptySource
+        @ValueSource(strings = {"   ", "curta", "abcdefghijklmnopqrstuvwxyz12345"})
+        @DisplayName("rejects a missing, blank or too short secret without echoing it")
+        void rejectsWeakSecret(String weak) {
+            ReflectionTestUtils.setField(tokenService, "secret", weak);
+
+            assertThatThrownBy(() -> tokenService.validateSecret())
+                    .isInstanceOf(IllegalStateException.class)
+                    .hasMessageNotContaining("curta");
+        }
+
+        @Test
+        @DisplayName("accepts a secret of at least 32 bytes")
+        void acceptsStrongSecret() {
+            ReflectionTestUtils.setField(tokenService, "secret", "x".repeat(32));
+
+            assertDoesNotThrow(() -> tokenService.validateSecret());
         }
     }
 }
