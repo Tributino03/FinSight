@@ -1,1 +1,1 @@
-gitleaks detect --source . --log-opts="--all" -v --redact
+4d7575bbc71f502a3d53f6f155683dd40e127ef0:src/test/java/dev/Tributino/FinSight/repository/PasswordResetTokenRepositoryIT.java:generic-api-key:39
