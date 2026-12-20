@@ -4,6 +4,7 @@ import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.user.RegisterRequest;
 import dev.Tributino.FinSight.dto.user.UpdateUserRequest;
 import dev.Tributino.FinSight.dto.user.UserResponse;
+import dev.Tributino.FinSight.enums.Role;
 import dev.Tributino.FinSight.mapper.UserMapper;
 import dev.Tributino.FinSight.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
@@ -12,15 +13,21 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import dev.Tributino.FinSight.exception.IncorrectCurrentPasswordException;
+import dev.Tributino.FinSight.exception.TooManyRequestsException;
+import org.mockito.InOrder;
 
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.*;
@@ -37,6 +44,12 @@ class UserServiceTest {
 
     @Mock
     private UserMapper userMapper;
+
+    @Mock
+    private EmailService emailService;
+
+    @Mock
+    private AuthRateLimitService authRateLimitService;
 
     @InjectMocks
     private UserService userService;
@@ -81,43 +94,92 @@ class UserServiceTest {
     }
 
     @Nested
-    @DisplayName("create")
-    class Create {
+    @DisplayName("register")
+    class Register {
 
-        @Test
-        @DisplayName("should create and return UserResponse when email is available")
-        void shouldCreateUserWhenEmailIsAvailable() {
-            RegisterRequest request = new RegisterRequest("John Doe", "john@example.com", "plainPassword");
-            UserResponse response = mock(UserResponse.class);
+        private final RegisterRequest request =
+                new RegisterRequest("Fulano", "  Novo@FinSight.dev ", "Senha@2026");
 
-            when(userRepository.existsByEmail(request.email())).thenReturn(false);
-            when(passwordEncoder.encode(request.password())).thenReturn("encodedPassword");
-            when(userRepository.save(any(User.class))).thenReturn(user);
-            when(userMapper.toResponse(user)).thenReturn(response);
-
-            UserResponse result = userService.create(request);
-
-            assertThat(result).isNotNull().isEqualTo(response);
-            verify(userRepository).existsByEmail(request.email());
-            verify(passwordEncoder).encode("plainPassword");
-            verify(userRepository).save(any(User.class));
-            verify(userMapper).toResponse(user);
+        @BeforeEach
+        void stubEncoder() {
+            when(passwordEncoder.encode("Senha@2026")).thenReturn("hash");
         }
 
         @Test
-        @DisplayName("should throw IllegalArgumentException when email is already registered")
-        void shouldThrowIllegalArgumentExceptionWhenEmailAlreadyExists() {
-            RegisterRequest request = new RegisterRequest("Jane Doe", "existing@example.com", "secret123");
+        @DisplayName("should save the user with a normalized email and an encoded password when the email is available")
+        void savesUserWithNormalizedEmailAndEncodedPassword() {
+            when(userRepository.existsByEmail("novo@finsight.dev")).thenReturn(false);
 
-            when(userRepository.existsByEmail(request.email())).thenReturn(true);
+            userService.register(request);
 
-            assertThatThrownBy(() -> userService.create(request))
-                    .isInstanceOf(IllegalArgumentException.class)
-                    .hasMessage("This email is already registered.");
+            ArgumentCaptor<User> saved = ArgumentCaptor.forClass(User.class);
+            verify(userRepository).saveAndFlush(saved.capture());
+            assertThat(saved.getValue().getEmail()).isEqualTo("novo@finsight.dev");
+            assertThat(saved.getValue().getPassword()).isEqualTo("hash");
+        }
 
-            verify(passwordEncoder, never()).encode(anyString());
-            verify(userRepository, never()).save(any());
-            verify(userMapper, never()).toResponse(any());
+        @Test
+        @DisplayName("should send only the welcome email when the email is available")
+        void sendsOnlyWelcomeWhenAvailable() {
+            when(userRepository.existsByEmail("novo@finsight.dev")).thenReturn(false);
+
+            userService.register(request);
+
+            verify(emailService).sendWelcomeEmail("novo@finsight.dev", "Fulano");
+            verify(emailService, never()).sendAccountAlreadyExistsEmail(any());
+        }
+
+        @Test
+        @DisplayName("should not save and should notify the owner when the email is already registered")
+        void notifiesOwnerWhenAlreadyRegistered() {
+            when(userRepository.existsByEmail("novo@finsight.dev")).thenReturn(true);
+
+            userService.register(request);
+
+            verify(userRepository, never()).saveAndFlush(any());
+            verify(emailService).sendAccountAlreadyExistsEmail("novo@finsight.dev");
+            verify(emailService, never()).sendWelcomeEmail(any(), any());
+        }
+
+        @Test
+        @DisplayName("should encode the password even when the email is already registered (no timing leak)")
+        void encodesPasswordEvenWhenAlreadyRegistered() {
+            when(userRepository.existsByEmail(anyString())).thenReturn(true);
+
+            userService.register(request);
+
+            verify(passwordEncoder).encode("Senha@2026");
+        }
+
+        @Test
+        @DisplayName("should treat a concurrent duplicate insert as already registered")
+        void treatsConcurrentDuplicateAsAlreadyRegistered() {
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+            when(userRepository.saveAndFlush(any(User.class)))
+                    .thenThrow(new DataIntegrityViolationException("duplicate key"));
+
+            assertDoesNotThrow(() -> userService.register(request));
+
+            verify(emailService).sendAccountAlreadyExistsEmail("novo@finsight.dev");
+            verify(emailService, never()).sendWelcomeEmail(any(), any());
+        }
+
+        @Test
+        @DisplayName("should not fail when the welcome email cannot be sent")
+        void swallowsWelcomeEmailFailure() {
+            when(userRepository.existsByEmail(anyString())).thenReturn(false);
+            doThrow(new IllegalStateException("SMTP down")).when(emailService).sendWelcomeEmail(any(), any());
+
+            assertDoesNotThrow(() -> userService.register(request));
+        }
+
+        @Test
+        @DisplayName("should not fail when the account-exists email cannot be sent")
+        void swallowsAccountExistsEmailFailure() {
+            when(userRepository.existsByEmail(anyString())).thenReturn(true);
+            doThrow(new IllegalStateException("SMTP down")).when(emailService).sendAccountAlreadyExistsEmail(any());
+
+            assertDoesNotThrow(() -> userService.register(request));
         }
     }
 
@@ -125,57 +187,100 @@ class UserServiceTest {
     @DisplayName("update")
     class Update {
 
-        @Test
-        @DisplayName("should update both name and password when both are provided")
-        void shouldUpdateNameAndPasswordWhenProvided() {
-            UpdateUserRequest request = new UpdateUserRequest("Updated Name", "newPassword");
-            UserResponse response = mock(UserResponse.class);
-
-            when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-            when(passwordEncoder.encode("newPassword")).thenReturn("hashedNewPassword");
-            when(userRepository.save(user)).thenReturn(user);
-            when(userMapper.toResponse(user)).thenReturn(response);
-
-            UserResponse result = userService.update(1L, request);
-
-            assertThat(result).isNotNull().isEqualTo(response);
-            verify(user).updateName("Updated Name");
-            verify(user).changePassword("hashedNewPassword");
-            verify(userRepository).save(user);
-            verify(userMapper).toResponse(user);
+        @BeforeEach
+        void stub() {
+            lenient().when(userRepository.save(user)).thenReturn(user);
+            lenient().when(user.getId()).thenReturn(1L);
+            lenient().when(user.getEmail()).thenReturn("u@finsight.dev");
+            lenient().when(user.getName()).thenReturn("User");
         }
 
         @Test
-        @DisplayName("should update only name when password is blank or null")
-        void shouldUpdateOnlyNameWhenPasswordIsBlank() {
-            UpdateUserRequest request = new UpdateUserRequest("Only Name Updated", "   ");
+        @DisplayName("should check the limit, change password through the entity, reset the counter, then update the name")
+        void passwordAndName() {
             UserResponse response = mock(UserResponse.class);
-
-            when(userRepository.findById(1L)).thenReturn(Optional.of(user));
-            when(userRepository.save(user)).thenReturn(user);
             when(userMapper.toResponse(user)).thenReturn(response);
 
-            UserResponse result = userService.update(1L, request);
+            UserResponse result = userService.update(user, new UpdateUserRequest("Updated Name", "newPassword", "current"));
 
-            assertThat(result).isNotNull().isEqualTo(response);
-            verify(user).updateName("Only Name Updated");
-            verify(user, never()).changePassword(anyString());
-            verify(passwordEncoder, never()).encode(anyString());
-            verify(userRepository).save(user);
+            assertThat(result).isSameAs(response);
+            InOrder order = inOrder(authRateLimitService, user, userRepository);
+            order.verify(authRateLimitService).checkPasswordChange(1L);
+            order.verify(user).changePassword("current", "newPassword", passwordEncoder);
+            order.verify(authRateLimitService).recordPasswordChangeSuccess(1L);
+            order.verify(user).updateName("Updated Name");
+            order.verify(userRepository).save(user);
         }
 
         @Test
-        @DisplayName("should throw EntityNotFoundException when updating non-existent user")
-        void shouldThrowEntityNotFoundExceptionWhenUpdatingNonExistentUser() {
-            UpdateUserRequest request = new UpdateUserRequest("Name", "password");
+        @DisplayName("should record the failure, change nothing and rethrow when the current password is wrong")
+        void wrongCurrentPassword() {
+            doThrow(new IncorrectCurrentPasswordException())
+                    .when(user).changePassword("wrong", "newPassword", passwordEncoder);
 
-            when(userRepository.findById(99L)).thenReturn(Optional.empty());
+            assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest("Updated Name", "newPassword", "wrong")))
+                    .isInstanceOf(IncorrectCurrentPasswordException.class);
 
-            assertThatThrownBy(() -> userService.update(99L, request))
-                    .isInstanceOf(EntityNotFoundException.class)
-                    .hasMessage("User not found");
-
+            verify(authRateLimitService).recordPasswordChangeFailure(1L);
+            verify(authRateLimitService, never()).recordPasswordChangeSuccess(any());
+            verify(user, never()).updateName(any());
             verify(userRepository, never()).save(any());
+            verifyNoInteractions(emailService);
+        }
+
+        @Test
+        @DisplayName("should send the alert email only for the failure that locks the user out")
+        void lockoutSendsAlert() {
+            doThrow(new IncorrectCurrentPasswordException())
+                    .when(user).changePassword(any(), any(), any());
+            when(authRateLimitService.recordPasswordChangeFailure(1L)).thenReturn(true);
+
+            assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest(null, "newPassword", "wrong")))
+                    .isInstanceOf(IncorrectCurrentPasswordException.class);
+
+            verify(emailService).sendPasswordChangeAlertEmail("u@finsight.dev", "User");
+        }
+
+        @Test
+        @DisplayName("an alert email failure must not mask the original error")
+        void alertFailureDoesNotMaskError() {
+            doThrow(new IncorrectCurrentPasswordException()).when(user).changePassword(any(), any(), any());
+            when(authRateLimitService.recordPasswordChangeFailure(1L)).thenReturn(true);
+            doThrow(new IllegalStateException("SMTP down")).when(emailService).sendPasswordChangeAlertEmail(any(), any());
+
+            assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest(null, "newPassword", "wrong")))
+                    .isInstanceOf(IncorrectCurrentPasswordException.class);
+        }
+
+        @Test
+        @DisplayName("should not touch the entity when the user is rate limited")
+        void rateLimited() {
+            doThrow(new TooManyRequestsException(60)).when(authRateLimitService).checkPasswordChange(1L);
+
+            assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest(null, "newPassword", "current")))
+                    .isInstanceOf(TooManyRequestsException.class);
+
+            verify(user, never()).changePassword(any(), any(), any());
+            verify(authRateLimitService, never()).recordPasswordChangeFailure(any());
+        }
+
+        @Test
+        @DisplayName("name-only change never touches the limiter, the encoder or the password")
+        void nameOnly() {
+            userService.update(user, new UpdateUserRequest("Updated Name", null, null));
+
+            verify(user).updateName("Updated Name");
+            verify(user, never()).changePassword(any(), any(), any());
+            verifyNoInteractions(authRateLimitService, passwordEncoder);
+        }
+
+        @Test
+        @DisplayName("a blank password is treated as 'not changing the password'")
+        void blankPasswordIgnored() {
+            userService.update(user, new UpdateUserRequest(null, "   ", null));
+
+            verify(user, never()).changePassword(any(), any(), any());
+            verifyNoInteractions(authRateLimitService);
         }
     }
 
@@ -183,25 +288,42 @@ class UserServiceTest {
     @DisplayName("delete")
     class Delete {
 
-        @Test
-        @DisplayName("should delete user when user exists")
-        void shouldDeleteUserWhenExists() {
-            when(userRepository.findById(1L)).thenReturn(Optional.of(user));
+        private User persisted;
 
-            userService.delete(1L);
-
-            verify(userRepository).findById(1L);
-            verify(userRepository).delete(user);
+        @BeforeEach
+        void setUpPersisted() {
+            persisted = mock(User.class);
+            lenient().when(user.getId()).thenReturn(1L);
+            lenient().when(userRepository.findById(1L)).thenReturn(Optional.of(persisted));
         }
 
         @Test
-        @DisplayName("should throw EntityNotFoundException when deleting non-existent user")
-        void shouldThrowEntityNotFoundExceptionWhenDeletingNonExistentUser() {
-            when(userRepository.findById(99L)).thenReturn(Optional.empty());
+        @DisplayName("should ask the persisted entity whether it can be deleted, then delete it")
+        void deletes() {
+            userService.delete(user);
 
-            assertThatThrownBy(() -> userService.delete(99L))
-                    .isInstanceOf(EntityNotFoundException.class)
-                    .hasMessage("User not found");
+            InOrder order = inOrder(persisted, userRepository);
+            order.verify(persisted).ensureCanBeDeleted();
+            order.verify(userRepository).delete(persisted);
+        }
+
+        @Test
+        @DisplayName("should not delete when the entity refuses (admin)")
+        void refused() {
+            doThrow(new IllegalStateException("Administrators cannot delete their own account."))
+                    .when(persisted).ensureCanBeDeleted();
+
+            assertThatThrownBy(() -> userService.delete(user)).isInstanceOf(IllegalStateException.class);
+
+            verify(userRepository, never()).delete(any());
+        }
+
+        @Test
+        @DisplayName("should do nothing when the user was already deleted")
+        void alreadyDeleted() {
+            when(userRepository.findById(1L)).thenReturn(Optional.empty());
+
+            userService.delete(user);
 
             verify(userRepository, never()).delete(any());
         }

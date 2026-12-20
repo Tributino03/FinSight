@@ -1,11 +1,14 @@
 package dev.Tributino.FinSight.domain;
 
+import dev.Tributino.FinSight.enums.Role;
+import dev.Tributino.FinSight.exception.IncorrectCurrentPasswordException;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
+import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 
 import static org.junit.jupiter.api.Assertions.*;
 
@@ -114,5 +117,66 @@ class UserTest {
             );
             assertEquals("User password is required.", ex.getMessage());
         }
+    }
+
+    @Test
+    @DisplayName("Disabling an enabled user revokes all issued tokens, and disabling twice bumps only once")
+    void disableRevokesTokensOnce() {
+        User user = new User("Gustavo", "gustavo@email.com", "secret123");
+
+        user.disable();
+        user.disable();
+
+        assertFalse(user.isEnabled());
+        assertEquals(1, user.getTokenVersion());
+    }
+
+    @Test
+    @DisplayName("changePassword revokes all tokens (invariant lives in the entity)")
+    void changePasswordRevokesTokens() {
+        User user = new User("Gustavo", "gustavo@email.com", "secret123");
+
+        user.changePassword("newSecret456");
+
+        assertEquals(1, user.getTokenVersion());
+    }
+
+    @Test
+    @DisplayName("changing the password with the correct current password re-encodes it and revokes tokens")
+    void changePasswordWithCurrent() {
+        var encoder = new BCryptPasswordEncoder(4);
+        User user = new User("Gustavo", "gustavo@email.com", encoder.encode("OldPass@123"));
+
+        user.changePassword("OldPass@123", "NewPass@456", encoder);
+
+        assertTrue(encoder.matches("NewPass@456", user.getPassword()));
+        assertEquals(1, user.getTokenVersion());
+    }
+
+    @Test
+    @DisplayName("a wrong or missing current password changes nothing")
+    void wrongCurrentPasswordChangesNothing() {
+        var encoder = new BCryptPasswordEncoder(4);
+        String hash = encoder.encode("OldPass@123");
+        User user = new User("Gustavo", "gustavo@email.com", hash);
+
+        assertThrows(IncorrectCurrentPasswordException.class,
+                () -> user.changePassword("wrong", "NewPass@456", encoder));
+        assertThrows(IncorrectCurrentPasswordException.class,
+                () -> user.changePassword(null, "NewPass@456", encoder));
+
+        assertEquals(hash, user.getPassword());
+        assertEquals(0, user.getTokenVersion());
+    }
+
+    @Test
+    @DisplayName("an administrator cannot be deleted by themselves; a regular user can")
+    void ensureCanBeDeleted() {
+        User admin = new User("Admin", "admin@email.com", "secret123");
+        admin.changeRole(Role.ADMIN);
+        User regular = new User("User", "user@email.com", "secret123");
+
+        assertThrows(IllegalStateException.class, admin::ensureCanBeDeleted);
+        assertDoesNotThrow(regular::ensureCanBeDeleted);
     }
 }

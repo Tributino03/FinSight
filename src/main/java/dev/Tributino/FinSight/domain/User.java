@@ -1,13 +1,18 @@
 package dev.Tributino.FinSight.domain;
 
+import dev.Tributino.FinSight.enums.Role;
+import dev.Tributino.FinSight.exception.IncorrectCurrentPasswordException;
 import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 import org.springframework.security.core.GrantedAuthority;
+import org.springframework.security.core.authority.SimpleGrantedAuthority;
 import org.springframework.security.core.userdetails.UserDetails;
+import org.springframework.security.crypto.password.PasswordEncoder;
 
 import java.time.LocalDateTime;
 import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 
 @Entity
 @Table(name = "users")
@@ -26,9 +31,19 @@ public class User implements UserDetails {
     @Column(nullable = false)
     private String password;
 
+    @Enumerated(EnumType.STRING)
+    @Column(nullable = false, length = 20)
+    private Role role;
+
+    @Column(nullable = false)
+    private boolean enabled;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     @CreationTimestamp
     private LocalDateTime createdAt;
+
+    @Column(name = "token_version", nullable = false)
+    private int tokenVersion = 0;
 
     protected User() {
     }
@@ -39,8 +54,10 @@ public class User implements UserDetails {
         validatePassword(password);
 
         this.name = name;
-        this.email = email;
+        this.email = normalizeEmail(email);
         this.password = password;
+        this.role = Role.USER;
+        this.enabled = true;
     }
 
     public void updateName(String newName) {
@@ -48,9 +65,11 @@ public class User implements UserDetails {
         this.name = newName;
     }
 
-    public void changePassword(String newPassword) {
-        validatePassword(newPassword);
-        this.password = newPassword;
+    public void changeRole(Role newRole) {
+        if (newRole == null) {
+            throw new IllegalArgumentException("Role cannot be null.");
+        }
+        this.role = newRole;
     }
 
     private void validateName(String name) {
@@ -65,11 +84,51 @@ public class User implements UserDetails {
         }
     }
 
+    private String normalizeEmail(String email) {
+        return email.trim().toLowerCase(Locale.ROOT);
+    }
+
     private void validatePassword(String password) {
         if (password == null || password.isBlank()) {
             throw new IllegalArgumentException("User password is required.");
         }
     }
+
+    public void enable() {
+        this.enabled = true;
+    }
+
+    public void disable() {
+        if (this.enabled) {
+            this.enabled = false;
+            this.tokenVersion++;
+        }
+    }
+
+    public void changePassword(String newEncodedPassword) {
+        validatePassword(newEncodedPassword);
+        this.password = newEncodedPassword;
+        this.tokenVersion++;
+    }
+
+    public boolean matchesPassword(String rawPassword, PasswordEncoder encoder) {
+        return rawPassword != null && encoder.matches(rawPassword, this.password);
+    }
+
+    public void changePassword(String currentRawPassword, String newRawPassword, PasswordEncoder encoder) {
+        if (!matchesPassword(currentRawPassword, encoder)) {
+            throw new IncorrectCurrentPasswordException();
+        }
+        changePassword(encoder.encode(newRawPassword));
+    }
+
+    public void ensureCanBeDeleted() {
+        if (role == Role.ADMIN) {
+            throw new IllegalStateException("Administrators cannot delete their own account. "
+                    + "Ask another administrator to demote you first.");
+        }
+    }
+
 
     public Long getId() {
         return id;
@@ -83,9 +142,17 @@ public class User implements UserDetails {
         return email;
     }
 
+    public Role getRole() {
+        return role;
+    }
+
+
     @Override
     public Collection<? extends GrantedAuthority> getAuthorities() {
-        return List.of();
+
+        return List.of(
+                new SimpleGrantedAuthority("ROLE_" + role.name())
+        );
     }
 
     @Override
@@ -115,10 +182,18 @@ public class User implements UserDetails {
 
     @Override
     public boolean isEnabled() {
-        return true;
+        return enabled;
     }
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
     }
+
+    public int getTokenVersion() {
+        return tokenVersion;
+    }
+    public void revokeAllTokens() {
+        this.tokenVersion++;
+    }
+
 }

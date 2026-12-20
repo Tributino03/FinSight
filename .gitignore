@@ -8,6 +8,12 @@ target/
 .env.*
 !.env.example
 
+*.log
+*.pem
+*.p12
+*.jks
+application-local*.properties
+
 ### STS ###
 .apt_generated
 .classpath

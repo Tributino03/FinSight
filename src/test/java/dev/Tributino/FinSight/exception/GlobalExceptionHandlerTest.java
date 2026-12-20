@@ -6,20 +6,30 @@ import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 import org.springframework.core.MethodParameter;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.dao.PessimisticLockingFailureException;
 import org.springframework.http.HttpInputMessage;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.authentication.BadCredentialsException;
+import org.springframework.security.authentication.DisabledException;
+import org.springframework.security.authentication.LockedException;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.validation.BeanPropertyBindingResult;
 import org.springframework.validation.FieldError;
+import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
+import org.springframework.web.method.annotation.HandlerMethodValidationException;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import java.lang.reflect.Method;
+import java.util.List;
 
 import static org.junit.jupiter.api.Assertions.*;
+import static org.mockito.Mockito.mock;
 
 class GlobalExceptionHandlerTest {
 
@@ -121,11 +131,11 @@ class GlobalExceptionHandlerTest {
     }
 
     @Test
-    @DisplayName("Should return 403 when access is denied")
+    @DisplayName("Should return 403 with a generic message, never echoing the original one")
     void shouldReturnForbiddenWhenAccessIsDenied() {
 
         AccessDeniedException exception =
-                new AccessDeniedException("Access denied.");
+                new AccessDeniedException("Access denied: This transaction belongs to another user.");
 
         ResponseEntity<ErrorResponse> response =
                 handler.handleAccessDenied(exception);
@@ -134,26 +144,6 @@ class GlobalExceptionHandlerTest {
         assertNotNull(response.getBody());
         assertEquals(403, response.getBody().status());
         assertEquals("Access denied.", response.getBody().message());
-        assertNotNull(response.getBody().timestamp());
-    }
-
-    @Test
-    @DisplayName("Should return 401 when credentials are invalid")
-    void shouldReturnUnauthorizedWhenCredentialsAreInvalid() {
-
-        BadCredentialsException exception =
-                new BadCredentialsException("Bad credentials");
-
-        ResponseEntity<ErrorResponse> response =
-                handler.handleBadCredentials(exception);
-
-        assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatusCode().value());
-        assertNotNull(response.getBody());
-        assertEquals(401, response.getBody().status());
-        assertEquals(
-                "Invalid email or password.",
-                response.getBody().message()
-        );
         assertNotNull(response.getBody().timestamp());
     }
 
@@ -244,6 +234,105 @@ class GlobalExceptionHandlerTest {
                 response.getBody().message()
         );
         assertNotNull(response.getBody().timestamp());
+    }
+
+    @Test
+    @DisplayName("Should return the same generic 401 for any AuthenticationException, hiding the original message")
+    void shouldReturnGeneric401ForAnyAuthenticationException() {
+        for (AuthenticationException exception : List.of(
+                new BadCredentialsException("Usuário inexistente ou senha inválida"),
+                new DisabledException("User is disabled"),
+                new LockedException("User account is locked"))) {
+
+            ResponseEntity<ErrorResponse> response = handler.handleAuthentication(exception);
+
+            assertEquals(HttpStatus.UNAUTHORIZED.value(), response.getStatusCode().value());
+            assertNotNull(response.getBody());
+            assertEquals(401, response.getBody().status());
+            assertEquals("Invalid email or password.", response.getBody().message());
+            assertNotNull(response.getBody().timestamp());
+        }
+    }
+
+    @Test
+    @DisplayName("Should return 503 with a generic message when a dependency is unavailable")
+    void shouldReturn503WhenServiceUnavailable() {
+
+        ResponseEntity<ErrorResponse> response =
+                handler.handleServiceUnavailable(
+                        new ServiceUnavailableException(new RuntimeException("redis down")));
+
+        assertEquals(HttpStatus.SERVICE_UNAVAILABLE.value(), response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals(503, response.getBody().status());
+        assertEquals("Service temporarily unavailable. Please try again later.", response.getBody().message());
+        assertNotNull(response.getBody().timestamp());
+    }
+
+    @Test
+    @DisplayName("Should return 400 naming the missing request parameter")
+    void shouldReturn400ForMissingParameter() {
+        ResponseEntity<ErrorResponse> response = handler.handleMissingParameter(
+                new MissingServletRequestParameterException("startDate", "LocalDateTime"));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("Missing required parameter: startDate", response.getBody().message());
+    }
+
+    @Test
+    @DisplayName("Should return 415 with a fixed message, without listing supported types")
+    void shouldReturn415ForUnsupportedMediaType() {
+        ResponseEntity<ErrorResponse> response = handler.handleMediaTypeNotSupported(
+                new HttpMediaTypeNotSupportedException(MediaType.TEXT_PLAIN, List.of(MediaType.APPLICATION_JSON)));
+
+        assertEquals(415, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("Unsupported media type.", response.getBody().message());
+    }
+
+    @Test
+    @DisplayName("Should return 400 for method parameter validation failures")
+    void shouldReturn400ForMethodValidation() {
+        ResponseEntity<ErrorResponse> response =
+                handler.handleMethodValidation(mock(HandlerMethodValidationException.class));
+
+        assertEquals(400, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("Invalid request.", response.getBody().message());
+    }
+
+    @Test
+    @DisplayName("Should return 409 with a retry hint for lock and concurrency failures, hiding SQL details")
+    void shouldReturn409ForConcurrencyFailure() {
+        ResponseEntity<ErrorResponse> response = handler.handleConcurrencyFailure(
+                new PessimisticLockingFailureException("could not obtain lock on row in relation \"accounts\""));
+
+        assertEquals(409, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("The resource is being modified by another request. Please retry.",
+                response.getBody().message());
+    }
+
+    @Test
+    @DisplayName("Should return 400 with a fixed message for an incorrect current password")
+    void shouldReturn400ForIncorrectCurrentPassword() {
+        ResponseEntity<ErrorResponse> response =
+                handler.handleIncorrectCurrentPassword(new IncorrectCurrentPasswordException());
+
+        assertEquals(400, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("Current password is incorrect.", response.getBody().message());
+    }
+
+    @Test
+    @DisplayName("Should return 400 with a fixed message for an invalid sort")
+    void shouldReturn400ForInvalidSort() {
+        ResponseEntity<ErrorResponse> response = handler.handleInvalidSort(new InvalidSortException());
+
+        assertEquals(400, response.getStatusCode().value());
+        assertNotNull(response.getBody());
+        assertEquals("Invalid sort parameter.", response.getBody().message());
     }
 
     private MethodArgumentNotValidException createValidationException(
