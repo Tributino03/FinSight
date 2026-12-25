@@ -78,7 +78,7 @@ public class AccountService {
 
     @Transactional
     public AccountResponse updateName(Long id, String newName, User loggedUser) {
-        Account existingAccount = findEntityByIdAndUser(id, loggedUser);
+        Account existingAccount = findEntityByIdAndUserForUpdate(id, loggedUser);
 
         existingAccount.updateName(newName);
         Account updatedAccount = accountRepository.save(existingAccount);
@@ -87,7 +87,7 @@ public class AccountService {
 
     @Transactional
     public void delete(Long id, User loggedUser) {
-        Account account = findEntityByIdAndUser(id, loggedUser);
+        Account account = findEntityByIdAndUserForUpdate(id, loggedUser);
         accountRepository.delete(account);
     }
 }

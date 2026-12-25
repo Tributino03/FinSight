@@ -236,7 +236,7 @@ class SecurityIntegrationTest {
             String oldToken = tokenService.generateToken(user);
 
             user.disable();
-            userRepository.saveAndFlush(user);
+            user = userRepository.saveAndFlush(user);
             user.enable();
             userRepository.saveAndFlush(user);
 

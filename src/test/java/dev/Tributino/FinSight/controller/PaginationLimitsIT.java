@@ -175,6 +175,20 @@ class PaginationLimitsIT {
                 .header("Authorization", "Bearer " + userToken));
     }
 
+    @ParameterizedTest(name = "{0}")
+    @ValueSource(strings = {"/api/categories", "/api/categories/income", "/api/categories/expense"})
+    @DisplayName("category listings accept sort=name and reject sort=amount")
+    void categoryListingsUseCategorySortScope(String endpoint) throws Exception {
+        mockMvc.perform(get(endpoint + "?sort=name")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(get(endpoint + "?sort=amount")
+                        .header("Authorization", "Bearer " + userToken))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.message").value("Invalid sort parameter."));
+    }
+
     private void seed(List<String> amounts, int extra) {
         List<Transaction> all = new ArrayList<>();
         for (String amount : amounts) {
