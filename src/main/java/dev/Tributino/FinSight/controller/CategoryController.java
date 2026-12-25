@@ -30,7 +30,7 @@ public class CategoryController {
     @GetMapping
     public ResponseEntity<List<CategoryResponse>> findAllByUser(
             @AuthenticationPrincipal User loggedUser,
-            @AllowedSort(SortScope.TRANSACTION)
+            @AllowedSort(SortScope.CATEGORY)
             @PageableDefault(size = 10, sort = "id") Pageable pageable
     ) {
         return ResponseEntity.ok(categoryService.findAllByUser(loggedUser, pageable));
@@ -46,7 +46,7 @@ public class CategoryController {
     @GetMapping("/income")
     public ResponseEntity<List<CategoryResponse>> findIncomesByUser(
             @AuthenticationPrincipal User loggedUser,
-            @AllowedSort(SortScope.TRANSACTION)
+            @AllowedSort(SortScope.CATEGORY)
             @PageableDefault(size = 10, sort = "id") Pageable pageable) {
         return ResponseEntity.ok(categoryService.findIncomesByUser(loggedUser, pageable));
     }
@@ -54,7 +54,7 @@ public class CategoryController {
     @GetMapping("/expense")
     public ResponseEntity<List<CategoryResponse>> findExpensesByUser(
             @AuthenticationPrincipal User loggedUser,
-            @AllowedSort(SortScope.TRANSACTION)
+            @AllowedSort(SortScope.CATEGORY)
             @PageableDefault(size = 10, sort = "id") Pageable pageable
     ) {
         return ResponseEntity.ok(categoryService.findExpensesByUser(loggedUser, pageable));

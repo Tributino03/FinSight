@@ -207,7 +207,7 @@ class AccountServiceTest {
             String newName = "Investment Account";
             AccountResponse response = mock(AccountResponse.class);
 
-            when(accountRepository.findById(10L)).thenReturn(Optional.of(ownerAccount));
+            when(accountRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(ownerAccount));
             when(accountRepository.save(ownerAccount)).thenReturn(ownerAccount);
             when(accountMapper.toResponse(ownerAccount)).thenReturn(response);
 
@@ -221,7 +221,7 @@ class AccountServiceTest {
         @Test
         @DisplayName("should answer 'not found' and change nothing when updating account of another user")
         void shouldThrowNotFoundWhenUpdatingAnotherUserAccount() {
-            when(accountRepository.findById(10L)).thenReturn(Optional.of(ownerAccount));
+            when(accountRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(ownerAccount));
 
             assertThatThrownBy(() -> accountService.updateName(10L, "Hacked Name", attacker))
                     .isInstanceOf(EntityNotFoundException.class)
@@ -239,7 +239,7 @@ class AccountServiceTest {
         @Test
         @DisplayName("should delete account when user is the owner")
         void shouldDeleteAccountWhenUserIsOwner() {
-            when(accountRepository.findById(10L)).thenReturn(Optional.of(ownerAccount));
+            when(accountRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(ownerAccount));
 
             accountService.delete(10L, owner);
 
@@ -249,7 +249,7 @@ class AccountServiceTest {
         @Test
         @DisplayName("should answer 'not found' and delete nothing when the account belongs to another user")
         void shouldThrowNotFoundWhenDeletingAnotherUserAccount() {
-            when(accountRepository.findById(10L)).thenReturn(Optional.of(ownerAccount));
+            when(accountRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(ownerAccount));
 
             assertThatThrownBy(() -> accountService.delete(10L, attacker))
                     .isInstanceOf(EntityNotFoundException.class)

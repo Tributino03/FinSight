@@ -45,6 +45,10 @@ public class User implements UserDetails {
     @Column(name = "token_version", nullable = false)
     private int tokenVersion = 0;
 
+    @Version
+    @Column(nullable = false)
+    private Long version;
+
     protected User() {
     }
 
