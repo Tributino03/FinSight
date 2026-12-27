@@ -14,6 +14,8 @@ public record TransactionResponse(
         TransactionType transactionType,
         LocalDateTime transactionDate,
         PaymentMethod paymentMethod,
-        TransactionStatus transactionStatus
+        TransactionStatus transactionStatus,
+        Long accountId,
+        Long categoryId
 ) {
 }

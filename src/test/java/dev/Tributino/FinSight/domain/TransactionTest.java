@@ -14,6 +14,7 @@ import org.junit.jupiter.params.provider.NullAndEmptySource;
 import org.junit.jupiter.params.provider.ValueSource;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -434,7 +435,7 @@ class TransactionTest {
         void shouldCancelCompletedTransaction() {
             Transaction transaction = createValidDebitTransaction();
 
-            transaction.cancel();
+            transaction.cancel(Instant.now());
 
             assertEquals(TransactionStatus.CANCELLED, transaction.getTransactionStatus());
         }
@@ -443,11 +444,11 @@ class TransactionTest {
         @DisplayName("Should throw exception when cancelling an already cancelled transaction")
         void shouldThrowExceptionWhenCancellingAlreadyCancelledTransaction() {
             Transaction transaction = createValidDebitTransaction();
-            transaction.cancel();
+            transaction.cancel(Instant.now());
 
             IllegalStateException exception = assertThrows(
                     IllegalStateException.class,
-                    transaction::cancel
+                    () -> transaction.cancel(Instant.now())
             );
 
             assertEquals("This transaction is already cancelled.", exception.getMessage());
@@ -469,7 +470,7 @@ class TransactionTest {
 
             IllegalStateException exception = assertThrows(
                     IllegalStateException.class,
-                    transaction::cancel
+                    () -> transaction.cancel(Instant.now())
             );
 
             assertEquals("This transaction cannot be cancelled.", exception.getMessage());

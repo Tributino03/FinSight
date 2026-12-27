@@ -1,6 +1,7 @@
 package dev.Tributino.FinSight.controller;
 
 import dev.Tributino.FinSight.domain.User;
+import dev.Tributino.FinSight.dto.PageResponse;
 import dev.Tributino.FinSight.dto.transaction.TransactionRequest;
 import dev.Tributino.FinSight.dto.transaction.TransactionResponse;
 import dev.Tributino.FinSight.dto.transaction.TransactionUpdateRequest;
@@ -18,7 +19,6 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
 import java.time.LocalDateTime;
-import java.util.List;
 
 @RestController
 @RequestMapping("/api/transactions")
@@ -39,15 +39,12 @@ public class TransactionController {
     }
 
     @GetMapping
-    public ResponseEntity<List<TransactionResponse>> findAllByUser(
+    public ResponseEntity<PageResponse<TransactionResponse>> findAllByUser(
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.TRANSACTION)
-            @PageableDefault(size = 10, sort = "id") Pageable pageable)
-    {
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
-        return ResponseEntity.ok(
-                transactionService.findAllByUser(loggedUser, pageable)
-        );
+        return ResponseEntity.ok(transactionService.findAllByUser(loggedUser, pageable));
     }
 
     @GetMapping("/{id}")
@@ -55,73 +52,52 @@ public class TransactionController {
             @PathVariable Long id,
             @AuthenticationPrincipal User loggedUser) {
 
-        return ResponseEntity.ok(
-                transactionService.findById(id, loggedUser)
-        );
+        return ResponseEntity.ok(transactionService.findById(id, loggedUser));
     }
 
     @GetMapping("/account/{accountId}")
-    public ResponseEntity<List<TransactionResponse>> findByAccountId(
+    public ResponseEntity<PageResponse<TransactionResponse>> findByAccountId(
             @PathVariable Long accountId,
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.TRANSACTION)
-            @PageableDefault(size = 10, sort = "id") Pageable pageable)
-    {
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
-        return ResponseEntity.ok(
-                transactionService.findByAccountId(accountId, loggedUser, pageable)
-        );
+        return ResponseEntity.ok(transactionService.findByAccountId(accountId, loggedUser, pageable));
     }
 
     @GetMapping("/account/{accountId}/filter")
-    public ResponseEntity<List<TransactionResponse>> filterTransactionsByAccountAndDate(
+    public ResponseEntity<PageResponse<TransactionResponse>> filterTransactionsByAccountAndDate(
             @PathVariable Long accountId,
             @RequestParam LocalDateTime startDate,
             @RequestParam LocalDateTime endDate,
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.TRANSACTION)
-            @PageableDefault(size = 10, sort = "id") Pageable pageable)
-    {
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
         return ResponseEntity.ok(
                 transactionService.filterTransactionsByAccountAndDate(
-                        accountId,
-                        startDate,
-                        endDate,
-                        loggedUser,
-                        pageable
-                )
-        );
+                        accountId, startDate, endDate, loggedUser, pageable));
     }
 
     @GetMapping("/category/{categoryId}")
-    public ResponseEntity<List<TransactionResponse>> findByCategoryId(
+    public ResponseEntity<PageResponse<TransactionResponse>> findByCategoryId(
             @PathVariable Long categoryId,
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.TRANSACTION)
-            @PageableDefault(size = 10, sort = "id") Pageable pageable)
-    {
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
-        return ResponseEntity.ok(
-                transactionService.findByCategoryId(categoryId, loggedUser, pageable)
-        );
+        return ResponseEntity.ok(transactionService.findByCategoryId(categoryId, loggedUser, pageable));
     }
 
     @GetMapping("/type")
-    public ResponseEntity<List<TransactionResponse>> findByTransactionType(
+    public ResponseEntity<PageResponse<TransactionResponse>> findByTransactionType(
             @RequestParam TransactionType transactionType,
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.TRANSACTION)
-            @PageableDefault(size = 10, sort = "id") Pageable pageable)
-    {
+            @PageableDefault(size = 10, sort = "id") Pageable pageable) {
 
         return ResponseEntity.ok(
-                transactionService.findByTransactionType(
-                        transactionType,
-                        loggedUser,
-                        pageable
-                )
-        );
+                transactionService.findByTransactionType(transactionType, loggedUser, pageable));
     }
 
     @PostMapping("/account/{accountId}/category/{categoryId}/debit")
@@ -139,12 +115,7 @@ public class TransactionController {
                         "DEBIT:" + accountId + ":" + categoryId,
                         request,
                         TransactionResponse.class,
-                        () -> transactionService.createDebit(
-                                request,
-                                accountId,
-                                categoryId,
-                                loggedUser
-                        )
+                        () -> transactionService.createDebit(request, accountId, categoryId, loggedUser)
                 );
 
         return toCreatedResponse(result);
@@ -165,12 +136,7 @@ public class TransactionController {
                         "CREDIT:" + accountId + ":" + categoryId,
                         request,
                         TransactionResponse.class,
-                        () -> transactionService.createCredit(
-                                request,
-                                accountId,
-                                categoryId,
-                                loggedUser
-                        )
+                        () -> transactionService.createCredit(request, accountId, categoryId, loggedUser)
                 );
 
         return toCreatedResponse(result);
@@ -183,12 +149,7 @@ public class TransactionController {
             @AuthenticationPrincipal User loggedUser) {
 
         TransactionResponse updatedTransaction =
-                transactionService.updateDescription(
-                        id,
-                        transactionUpdateRequest.newDescription(),
-                        loggedUser
-                );
-
+                transactionService.updateDescription(id, transactionUpdateRequest.newDescription(), loggedUser);
         return ResponseEntity.ok(updatedTransaction);
     }
 
@@ -198,11 +159,7 @@ public class TransactionController {
             @AuthenticationPrincipal User loggedUser) {
 
         TransactionResponse cancelledTransaction =
-                transactionService.cancelTransaction(
-                        id,
-                        loggedUser
-                );
-
+                transactionService.cancelTransaction(id, loggedUser);
         return ResponseEntity.ok(cancelledTransaction);
     }
 

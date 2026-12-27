@@ -1,6 +1,5 @@
 package dev.Tributino.FinSight.repository;
 
-
 import dev.Tributino.FinSight.domain.Transaction;
 import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.enums.TransactionType;
@@ -12,6 +11,8 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Optional;
 
@@ -40,4 +41,17 @@ public interface TransactionRepository extends JpaRepository<Transaction, Long> 
             Pageable pageable
     );
 
+    @Query("""
+            SELECT SUM(CASE WHEN t.transactionType = dev.Tributino.FinSight.enums.TransactionType.CREDIT
+                            THEN t.amount ELSE -t.amount END)
+            FROM Transaction t
+            WHERE t.account.id = :accountId
+              AND t.transactionDate < :endExclusive
+              AND (t.transactionStatus = dev.Tributino.FinSight.enums.TransactionStatus.COMPLETED
+                   OR (t.transactionStatus = dev.Tributino.FinSight.enums.TransactionStatus.CANCELLED
+                       AND t.cancelledAt >= :cutoff))
+            """)
+    BigDecimal netAmountBefore(@Param("accountId") Long accountId,
+                               @Param("endExclusive") LocalDateTime endExclusive,
+                               @Param("cutoff") Instant cutoff);
 }

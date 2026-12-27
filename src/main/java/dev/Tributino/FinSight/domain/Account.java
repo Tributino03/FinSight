@@ -6,6 +6,7 @@ import lombok.NoArgsConstructor;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 
 @Entity
@@ -26,6 +27,12 @@ public class Account {
 
     @Column(nullable = false, precision = 19, scale = 2)
     private BigDecimal balance;
+
+    @Column(name = "opening_balance", nullable = false, updatable = false, precision = 19, scale = 2)
+    private BigDecimal openingBalance;
+
+    @Column(name = "archived_at")
+    private Instant archivedAt;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "user_id", nullable = false)
@@ -49,20 +56,35 @@ public class Account {
         this.name = name;
         this.accountType = accountType;
         this.balance = balance;
+        this.openingBalance = balance;
         this.user = user;
     }
 
     public void credit(BigDecimal amount) {
+        ensureActive();
         validateAmount(amount);
         this.balance = this.balance.add(amount);
     }
 
     public void debit(BigDecimal amount) {
+        ensureActive();
         validateAmount(amount);
         if (this.balance.compareTo(amount) < 0) {
             throw new IllegalArgumentException("Insufficient balance.");
         }
         this.balance = this.balance.subtract(amount);
+    }
+
+    public void archive(Instant when) {
+        if (this.archivedAt == null) {
+            this.archivedAt = when;
+        }
+    }
+
+    public void ensureActive() {
+        if (this.archivedAt != null) {
+            throw new IllegalStateException("Archived accounts do not accept transaction changes.");
+        }
     }
 
     private void validateBalance(BigDecimal balance) {
@@ -111,6 +133,10 @@ public class Account {
     public AccountType getAccountType() { return accountType; }
 
     public BigDecimal getBalance() { return balance; }
+
+    public BigDecimal getOpeningBalance() { return openingBalance; }
+
+    public Instant getArchivedAt() { return archivedAt; }
 
     public User getUser() { return user; }
 

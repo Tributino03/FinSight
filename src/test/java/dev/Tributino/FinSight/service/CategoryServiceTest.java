@@ -82,7 +82,7 @@ class CategoryServiceTest {
             when(categoryMapper.toResponse(defaultCategory)).thenReturn(defaultResponse);
             when(categoryMapper.toResponse(ownerCategory)).thenReturn(ownerResponse);
 
-            List<CategoryResponse> result = categoryService.findAllByUser(owner, pageable);
+            List<CategoryResponse> result = categoryService.findAllByUser(owner, pageable).content();
 
             assertThat(result).hasSize(2).containsExactly(defaultResponse, ownerResponse);
             verify(categoryRepository).findAllAvailableByUser(owner, pageable);
@@ -159,7 +159,7 @@ class CategoryServiceTest {
                     .thenReturn(new PageImpl<>(List.of(ownerCategory)));
             when(categoryMapper.toResponse(ownerCategory)).thenReturn(response);
 
-            List<CategoryResponse> result = categoryService.findIncomesByUser(owner, pageable);
+            List<CategoryResponse> result = categoryService.findIncomesByUser(owner, pageable).content();
 
             assertThat(result).hasSize(1).contains(response);
             verify(categoryRepository).findAvailableCategoriesByTypeAndUser(CategoryType.INCOME, owner, pageable);
@@ -179,7 +179,7 @@ class CategoryServiceTest {
                     .thenReturn(new PageImpl<>(List.of(ownerCategory)));
             when(categoryMapper.toResponse(ownerCategory)).thenReturn(response);
 
-            List<CategoryResponse> result = categoryService.findExpensesByUser(owner, pageable);
+            List<CategoryResponse> result = categoryService.findExpensesByUser(owner, pageable).content();
 
             assertThat(result).hasSize(1).contains(response);
             verify(categoryRepository).findAvailableCategoriesByTypeAndUser(CategoryType.EXPENSE, owner, pageable);
