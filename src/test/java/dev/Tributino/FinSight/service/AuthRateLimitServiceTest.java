@@ -17,6 +17,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.time.Duration;
+import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -52,68 +53,75 @@ class AuthRateLimitServiceTest {
         service = new AuthRateLimitService(limiter, props, new RateLimitMetrics(registry));
     }
 
+    private double blocked(String limit) {
+        return registry.get("finsight.ratelimit.blocked").tag("limit", limit).counter().count();
+    }
+
     @Nested
     @DisplayName("login")
     class Login {
 
         @Test
-        @DisplayName("should block by account without consuming the IP counter")
-        void shouldBlockByAccountWithoutConsumingIpCounter() {
-            when(limiter.peek(startsWith("rate:login:account:"), eq(RULE))).thenReturn(Decision.deny(120));
-
-            assertThatThrownBy(() -> service.checkLogin("10.0.0.1", "user@finsight.dev"))
-                    .isInstanceOf(TooManyRequestsException.class)
-                    .satisfies(ex -> assertThat(((TooManyRequestsException) ex).getRetryAfterSeconds()).isEqualTo(120));
-
-            verify(limiter, never()).consume(startsWith("rate:login:ip:"), any());
-            assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "login_account").counter().count())
-                    .isEqualTo(1.0);
-        }
-
-        @Test
-        @DisplayName("should block by IP when the account is not blocked")
-        void shouldBlockByIp() {
-            when(limiter.peek(startsWith("rate:login:account:"), eq(RULE))).thenReturn(Decision.allow());
+        @DisplayName("should block by IP without consuming the account counter")
+        void shouldBlockByIpWithoutConsumingAccountCounter() {
             when(limiter.consume("rate:login:ip:10.0.0.1", RULE)).thenReturn(Decision.deny(30));
 
             assertThatThrownBy(() -> service.checkLogin("10.0.0.1", "user@finsight.dev"))
                     .isInstanceOf(TooManyRequestsException.class);
 
-            assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "login_ip").counter().count())
-                    .isEqualTo(1.0);
+            verify(limiter, never()).consume(startsWith("rate:login:account:"), any());
+            assertThat(blocked("login_ip")).isEqualTo(1.0);
         }
 
         @Test
-        @DisplayName("should not throw when both limits allow")
-        void shouldAllowWhenWithinLimits() {
-            when(limiter.peek(startsWith("rate:login:account:"), eq(RULE))).thenReturn(Decision.allow());
+        @DisplayName("should block by account when the IP is allowed")
+        void shouldBlockByAccount() {
             when(limiter.consume(startsWith("rate:login:ip:"), eq(RULE))).thenReturn(Decision.allow());
+            when(limiter.consume(startsWith("rate:login:account:"), eq(RULE))).thenReturn(Decision.deny(120));
+
+            assertThatThrownBy(() -> service.checkLogin("10.0.0.1", "user@finsight.dev"))
+                    .isInstanceOf(TooManyRequestsException.class)
+                    .satisfies(ex -> assertThat(((TooManyRequestsException) ex).getRetryAfterSeconds()).isEqualTo(120));
+
+            assertThat(blocked("login_account")).isEqualTo(1.0);
+        }
+
+        @Test
+        @DisplayName("should consume both counters and not throw when within the limits")
+        void shouldAllowWhenWithinLimits() {
+            when(limiter.consume(startsWith("rate:login:ip:"), eq(RULE))).thenReturn(Decision.allow());
+            when(limiter.consume(startsWith("rate:login:account:"), eq(RULE))).thenReturn(Decision.allow());
 
             service.checkLogin("10.0.0.1", "user@finsight.dev");
+
+            verify(limiter).consume(startsWith("rate:login:ip:"), eq(RULE));
+            verify(limiter).consume(startsWith("rate:login:account:"), eq(RULE));
         }
 
         @Test
         @DisplayName("account key must hash and normalize the email (no PII in Redis)")
         void accountKeyIsHashedAndNormalized() {
-            when(limiter.peek(startsWith("rate:login:account:"), eq(RULE))).thenReturn(Decision.allow());
             when(limiter.consume(startsWith("rate:login:ip:"), eq(RULE))).thenReturn(Decision.allow());
+            when(limiter.consume(startsWith("rate:login:account:"), eq(RULE))).thenReturn(Decision.allow());
             ArgumentCaptor<String> keys = ArgumentCaptor.forClass(String.class);
 
             service.checkLogin("10.0.0.1", "  USER@FinSight.dev ");
             service.checkLogin("10.0.0.2", "user@finsight.dev");
 
-            verify(limiter, times(2)).peek(keys.capture(), eq(RULE));
-            assertThat(keys.getAllValues().get(0)).isEqualTo(keys.getAllValues().get(1));
-            assertThat(keys.getAllValues().get(0)).doesNotContain("finsight").doesNotContain("@");
+            verify(limiter, times(4)).consume(keys.capture(), eq(RULE));
+            List<String> accountKeys = keys.getAllValues().stream()
+                    .filter(key -> key.startsWith("rate:login:account:"))
+                    .toList();
+            assertThat(accountKeys).hasSize(2);
+            assertThat(accountKeys.get(0)).isEqualTo(accountKeys.get(1))
+                    .doesNotContain("finsight").doesNotContain("@");
         }
 
         @Test
-        @DisplayName("failure is recorded best-effort and success resets the account counter")
-        void shouldRecordFailureAndResetOnSuccess() {
-            service.recordLoginFailure("user@finsight.dev");
+        @DisplayName("success resets the account counter")
+        void successResetsAccountCounter() {
             service.recordLoginSuccess("user@finsight.dev");
 
-            verify(limiter).recordAttempt(startsWith("rate:login:account:"), eq(RULE));
             verify(limiter).reset(startsWith("rate:login:account:"));
         }
     }
@@ -147,8 +155,7 @@ class AuthRateLimitServiceTest {
                     .isInstanceOf(TooManyRequestsException.class);
 
             verify(limiter, never()).consume(startsWith("rate:reset:ip:"), any());
-            assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "reset_failures_ip").counter().count())
-                    .isEqualTo(1.0);
+            assertThat(blocked("reset_failures_ip")).isEqualTo(1.0);
         }
     }
 
@@ -175,8 +182,7 @@ class AuthRateLimitServiceTest {
                     .isInstanceOf(TooManyRequestsException.class)
                     .satisfies(ex -> assertThat(((TooManyRequestsException) ex).getRetryAfterSeconds()).isEqualTo(90));
 
-            assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "register_ip").counter().count())
-                    .isEqualTo(1.0);
+            assertThat(blocked("register_ip")).isEqualTo(1.0);
         }
     }
 
@@ -184,55 +190,54 @@ class AuthRateLimitServiceTest {
     @DisplayName("password change")
     class PasswordChange {
 
+        private static final String KEY = "rate:pwchange:user:7";
+
         @Test
-        @DisplayName("should block when the user's failure counter is exhausted and count the metric")
+        @DisplayName("should block when the attempts are exhausted and count the metric")
         void blocksByUser() {
-            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.deny(200));
+            when(limiter.consume(KEY, PASSWORD_CHANGE_RULE)).thenReturn(Decision.deny(200));
 
             assertThatThrownBy(() -> service.checkPasswordChange(7L))
                     .isInstanceOf(TooManyRequestsException.class)
                     .satisfies(ex -> assertThat(((TooManyRequestsException) ex).getRetryAfterSeconds()).isEqualTo(200));
 
-            assertThat(registry.get("finsight.ratelimit.blocked").tag("limit", "password_change_user").counter().count())
-                    .isEqualTo(1.0);
+            assertThat(blocked("password_change_user")).isEqualTo(1.0);
         }
 
         @Test
-        @DisplayName("should not throw while within the limit")
+        @DisplayName("should consume the attempt and not throw while within the limit")
         void allowsWithinLimit() {
-            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.allow());
+            when(limiter.consume(KEY, PASSWORD_CHANGE_RULE)).thenReturn(Decision.allow());
 
             service.checkPasswordChange(7L);
+
+            verify(limiter).consume(KEY, PASSWORD_CHANGE_RULE);
         }
 
         @Test
-        @DisplayName("failure is recorded and success resets the user's counter")
-        void recordsFailureAndResetsOnSuccess() {
-            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.allow());
-
-            service.recordPasswordChangeFailure(7L);
+        @DisplayName("success resets the user's counter")
+        void resetsOnSuccess() {
             service.recordPasswordChangeSuccess(7L);
 
-            verify(limiter).recordAttempt("rate:pwchange:user:7", PASSWORD_CHANGE_RULE);
-            verify(limiter).reset("rate:pwchange:user:7");
+            verify(limiter).reset(KEY);
         }
 
         @Test
-        @DisplayName("reports 'locked now' only once per window")
-        void lockedNowOnlyOnce() {
-            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.deny(60));
+        @DisplayName("claims the alert only once per window")
+        void alertClaimedOnlyOnce() {
+            when(limiter.peek(KEY, PASSWORD_CHANGE_RULE)).thenReturn(Decision.deny(60));
             when(limiter.tryMarkOnce("rate:pwchange:alert:7", PASSWORD_CHANGE_RULE.window())).thenReturn(true, false);
 
-            assertThat(service.recordPasswordChangeFailure(7L)).isTrue();
-            assertThat(service.recordPasswordChangeFailure(7L)).isFalse();
+            assertThat(service.claimPasswordChangeAlert(7L)).isTrue();
+            assertThat(service.claimPasswordChangeAlert(7L)).isFalse();
         }
 
         @Test
-        @DisplayName("does not report 'locked' nor set the marker while attempts remain")
+        @DisplayName("does not claim the alert nor set the marker while attempts remain")
         void notLockedYet() {
-            when(limiter.peek("rate:pwchange:user:7", PASSWORD_CHANGE_RULE)).thenReturn(Decision.allow());
+            when(limiter.peek(KEY, PASSWORD_CHANGE_RULE)).thenReturn(Decision.allow());
 
-            assertThat(service.recordPasswordChangeFailure(7L)).isFalse();
+            assertThat(service.claimPasswordChangeAlert(7L)).isFalse();
             verify(limiter, never()).tryMarkOnce(any(), any());
         }
 
@@ -241,7 +246,7 @@ class AuthRateLimitServiceTest {
         void outageIsSwallowed() {
             when(limiter.peek(any(), any())).thenThrow(new RateLimiterUnavailableException(new RuntimeException("down")));
 
-            assertThat(service.recordPasswordChangeFailure(7L)).isFalse();
+            assertThat(service.claimPasswordChangeAlert(7L)).isFalse();
         }
     }
 }

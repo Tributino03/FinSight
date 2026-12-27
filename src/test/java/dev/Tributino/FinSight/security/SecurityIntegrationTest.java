@@ -315,7 +315,7 @@ class SecurityIntegrationTest {
     private JWTCreator.Builder validToken(User user) {
         return JWT.create()
                 .withIssuer(ISSUER)
-                .withSubject(user.getEmail())
+                .withSubject(String.valueOf(user.getId()))
                 .withJWTId(UUID.randomUUID().toString())
                 .withClaim("tokenVersion", user.getTokenVersion())
                 .withExpiresAt(Instant.now().plusSeconds(3600));

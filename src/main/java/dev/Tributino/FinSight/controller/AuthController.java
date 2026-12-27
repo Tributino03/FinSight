@@ -7,7 +7,6 @@ import dev.Tributino.FinSight.service.AuthService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.ResponseEntity;
-import org.springframework.security.core.AuthenticationException;
 import org.springframework.web.bind.annotation.*;
 
 @RestController
@@ -27,13 +26,7 @@ public class AuthController {
                                                HttpServletRequest httpRequest) {
         rateLimitService.checkLogin(httpRequest.getRemoteAddr(), request.email());
 
-        String token;
-        try {
-            token = authService.login(request.email(), request.password());
-        } catch (AuthenticationException ex) {
-            rateLimitService.recordLoginFailure(request.email());
-            throw ex;
-        }
+        String token = authService.login(request.email(), request.password());
 
         rateLimitService.recordLoginSuccess(request.email());
         return ResponseEntity.ok(new TokenResponse(token));

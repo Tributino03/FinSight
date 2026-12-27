@@ -5,6 +5,9 @@ import dev.Tributino.FinSight.dto.user.RegisterRequest;
 import dev.Tributino.FinSight.dto.user.UpdateUserRequest;
 import dev.Tributino.FinSight.dto.user.UserResponse;
 import dev.Tributino.FinSight.enums.Role;
+import dev.Tributino.FinSight.repository.PasswordResetTokenRepository;
+import java.time.Clock;
+import java.time.Instant;
 import dev.Tributino.FinSight.exception.IncorrectCurrentPasswordException;
 import dev.Tributino.FinSight.mapper.UserMapper;
 import dev.Tributino.FinSight.repository.UserRepository;
@@ -28,19 +31,25 @@ public class UserService {
     private final UserMapper userMapper;
     private final EmailService emailService;
     private final AuthRateLimitService authRateLimitService;
+    private final PasswordResetTokenRepository passwordResetTokenRepository;
+    private final Clock clock;
 
     public UserService(
             UserRepository userRepository,
             PasswordEncoder passwordEncoder,
             UserMapper userMapper,
             EmailService emailService,
-            AuthRateLimitService authRateLimitService
+            AuthRateLimitService authRateLimitService,
+            PasswordResetTokenRepository passwordResetTokenRepository,
+            Clock clock
     ) {
         this.userRepository = userRepository;
         this.passwordEncoder = passwordEncoder;
         this.userMapper = userMapper;
         this.emailService = emailService;
         this.authRateLimitService = authRateLimitService;
+        this.passwordResetTokenRepository = passwordResetTokenRepository;
+        this.clock = clock;
     }
 
     @Transactional(readOnly = true)
@@ -69,6 +78,7 @@ public class UserService {
     public UserResponse update(User loggedUser, UpdateUserRequest request) {
         if (request.changesPassword()) {
             changePassword(loggedUser, request);
+            passwordResetTokenRepository.invalidateActiveByUser(loggedUser.getId(), Instant.now(clock));
         }
         if (request.changesName()) {
             loggedUser.updateName(request.name());
@@ -95,11 +105,11 @@ public class UserService {
     }
 
     private void changePassword(User user, UpdateUserRequest request) {
-        authRateLimitService.checkPasswordChange(user.getId());
+        authRateLimitService.checkPasswordChange(user.getId()); // consome antes do BCrypt
         try {
             user.changePassword(request.currentPassword(), request.password(), passwordEncoder);
         } catch (IncorrectCurrentPasswordException ex) {
-            if (authRateLimitService.recordPasswordChangeFailure(user.getId())) {
+            if (authRateLimitService.claimPasswordChangeAlert(user.getId())) {
                 notifyPasswordChangeAlert(user);
             }
             throw ex;

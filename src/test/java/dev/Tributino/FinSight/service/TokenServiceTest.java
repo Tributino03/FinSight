@@ -52,7 +52,7 @@ class TokenServiceTest {
         @Test
         @DisplayName("should successfully generate a JWT token when user is valid")
         void shouldSuccessfullyGenerateTokenWhenUserIsValid() {
-            when(user.getEmail()).thenReturn(userEmail);
+            when(user.getId()).thenReturn(42L);
 
             String token = tokenService.generateToken(user);
 
@@ -60,7 +60,7 @@ class TokenServiceTest {
 
             DecodedJWT decodedJWT = tokenService.decodeToken(token);
             assertThat(decodedJWT).isNotNull();
-            assertThat(decodedJWT.getSubject()).isEqualTo(userEmail);
+            assertThat(decodedJWT.getSubject()).isEqualTo("42");
             assertThat(decodedJWT.getIssuer()).isEqualTo(issuer);
             assertThat(decodedJWT.getId()).isNotNull();
         }
@@ -82,13 +82,13 @@ class TokenServiceTest {
         @Test
         @DisplayName("should successfully decode a valid JWT token and return DecodedJWT")
         void shouldSuccessfullyDecodeValidToken() {
-            when(user.getEmail()).thenReturn(userEmail);
+            when(user.getId()).thenReturn(42L);
             String token = tokenService.generateToken(user);
 
             DecodedJWT decodedJWT = tokenService.decodeToken(token);
 
             assertThat(decodedJWT).isNotNull();
-            assertThat(decodedJWT.getSubject()).isEqualTo(userEmail);
+            assertThat(decodedJWT.getSubject()).isEqualTo("42");
             assertThat(decodedJWT.getIssuer()).isEqualTo(issuer);
         }
 
