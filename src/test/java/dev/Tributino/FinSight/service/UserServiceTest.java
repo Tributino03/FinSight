@@ -4,8 +4,10 @@ import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.user.RegisterRequest;
 import dev.Tributino.FinSight.dto.user.UpdateUserRequest;
 import dev.Tributino.FinSight.dto.user.UserResponse;
-import dev.Tributino.FinSight.enums.Role;
+import dev.Tributino.FinSight.exception.IncorrectCurrentPasswordException;
+import dev.Tributino.FinSight.exception.TooManyRequestsException;
 import dev.Tributino.FinSight.mapper.UserMapper;
+import dev.Tributino.FinSight.repository.PasswordResetTokenRepository;
 import dev.Tributino.FinSight.repository.UserRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
@@ -14,15 +16,15 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
-import org.mockito.InjectMocks;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
-import dev.Tributino.FinSight.exception.IncorrectCurrentPasswordException;
-import dev.Tributino.FinSight.exception.TooManyRequestsException;
-import org.mockito.InOrder;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -35,6 +37,8 @@ import static org.mockito.Mockito.*;
 @ExtendWith(MockitoExtension.class)
 @DisplayName("UserService Unit Tests")
 class UserServiceTest {
+
+    private static final Instant NOW = Instant.parse("2026-01-10T10:00:00Z");
 
     @Mock
     private UserRepository userRepository;
@@ -51,7 +55,9 @@ class UserServiceTest {
     @Mock
     private AuthRateLimitService authRateLimitService;
 
-    @InjectMocks
+    @Mock
+    private PasswordResetTokenRepository passwordResetTokenRepository;
+
     private UserService userService;
 
     private User user;
@@ -59,6 +65,15 @@ class UserServiceTest {
     @BeforeEach
     void setUp() {
         user = mock(User.class);
+        userService = new UserService(
+                userRepository,
+                passwordEncoder,
+                userMapper,
+                emailService,
+                authRateLimitService,
+                passwordResetTokenRepository,
+                Clock.fixed(NOW, ZoneOffset.UTC)
+        );
     }
 
     @Nested
@@ -196,7 +211,7 @@ class UserServiceTest {
         }
 
         @Test
-        @DisplayName("should check the limit, change password through the entity, reset the counter, then update the name")
+        @DisplayName("should check the limit, change password, reset the counter, invalidate reset links, then save")
         void passwordAndName() {
             UserResponse response = mock(UserResponse.class);
             when(userMapper.toResponse(user)).thenReturn(response);
@@ -204,16 +219,17 @@ class UserServiceTest {
             UserResponse result = userService.update(user, new UpdateUserRequest("Updated Name", "newPassword", "current"));
 
             assertThat(result).isSameAs(response);
-            InOrder order = inOrder(authRateLimitService, user, userRepository);
+            InOrder order = inOrder(authRateLimitService, user, passwordResetTokenRepository, userRepository);
             order.verify(authRateLimitService).checkPasswordChange(1L);
             order.verify(user).changePassword("current", "newPassword", passwordEncoder);
             order.verify(authRateLimitService).recordPasswordChangeSuccess(1L);
+            order.verify(passwordResetTokenRepository).invalidateActiveByUser(1L, NOW);
             order.verify(user).updateName("Updated Name");
             order.verify(userRepository).save(user);
         }
 
         @Test
-        @DisplayName("should record the failure, change nothing and rethrow when the current password is wrong")
+        @DisplayName("should change nothing and rethrow when the current password is wrong")
         void wrongCurrentPassword() {
             doThrow(new IncorrectCurrentPasswordException())
                     .when(user).changePassword("wrong", "newPassword", passwordEncoder);
@@ -221,19 +237,19 @@ class UserServiceTest {
             assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest("Updated Name", "newPassword", "wrong")))
                     .isInstanceOf(IncorrectCurrentPasswordException.class);
 
-            verify(authRateLimitService).recordPasswordChangeFailure(1L);
+            verify(authRateLimitService).claimPasswordChangeAlert(1L);
             verify(authRateLimitService, never()).recordPasswordChangeSuccess(any());
             verify(user, never()).updateName(any());
             verify(userRepository, never()).save(any());
-            verifyNoInteractions(emailService);
+            verifyNoInteractions(emailService, passwordResetTokenRepository);
         }
 
         @Test
-        @DisplayName("should send the alert email only for the failure that locks the user out")
+        @DisplayName("should send the alert email only when the alert is claimed")
         void lockoutSendsAlert() {
             doThrow(new IncorrectCurrentPasswordException())
                     .when(user).changePassword(any(), any(), any());
-            when(authRateLimitService.recordPasswordChangeFailure(1L)).thenReturn(true);
+            when(authRateLimitService.claimPasswordChangeAlert(1L)).thenReturn(true);
 
             assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest(null, "newPassword", "wrong")))
                     .isInstanceOf(IncorrectCurrentPasswordException.class);
@@ -245,7 +261,7 @@ class UserServiceTest {
         @DisplayName("an alert email failure must not mask the original error")
         void alertFailureDoesNotMaskError() {
             doThrow(new IncorrectCurrentPasswordException()).when(user).changePassword(any(), any(), any());
-            when(authRateLimitService.recordPasswordChangeFailure(1L)).thenReturn(true);
+            when(authRateLimitService.claimPasswordChangeAlert(1L)).thenReturn(true);
             doThrow(new IllegalStateException("SMTP down")).when(emailService).sendPasswordChangeAlertEmail(any(), any());
 
             assertThatThrownBy(() -> userService.update(user, new UpdateUserRequest(null, "newPassword", "wrong")))
@@ -261,7 +277,7 @@ class UserServiceTest {
                     .isInstanceOf(TooManyRequestsException.class);
 
             verify(user, never()).changePassword(any(), any(), any());
-            verify(authRateLimitService, never()).recordPasswordChangeFailure(any());
+            verify(authRateLimitService, never()).claimPasswordChangeAlert(any());
         }
 
         @Test
@@ -272,6 +288,7 @@ class UserServiceTest {
             verify(user).updateName("Updated Name");
             verify(user, never()).changePassword(any(), any(), any());
             verifyNoInteractions(authRateLimitService, passwordEncoder);
+            verifyNoInteractions(passwordResetTokenRepository);
         }
 
         @Test
