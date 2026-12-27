@@ -87,7 +87,7 @@ class PaginationLimitsIT {
         seed(List.of(), 105);
 
         transactions("size=1000").andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(100));
+                .andExpect(jsonPath("$.content.length()").value(100));
     }
 
     @Test
@@ -96,7 +96,7 @@ class PaginationLimitsIT {
         seed(List.of(), 15);
 
         transactions("").andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(10));
+                .andExpect(jsonPath("$.content.length()").value(10));
     }
 
     @Test
@@ -105,10 +105,10 @@ class PaginationLimitsIT {
         seed(List.of("1.00", "3.00", "2.00"), 0);
 
         transactions("sort=amount,desc").andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].amount").value(3.0))
-                .andExpect(jsonPath("$[2].amount").value(1.0));
+                .andExpect(jsonPath("$.content[0].amount").value(3.0))
+                .andExpect(jsonPath("$.content[2].amount").value(1.0));
         transactions("sort=amount").andExpect(status().isOk())
-                .andExpect(jsonPath("$[0].amount").value(1.0));
+                .andExpect(jsonPath("$.content[0].amount").value(1.0));
     }
 
     @ParameterizedTest(name = "transactions reject sort={0}")
