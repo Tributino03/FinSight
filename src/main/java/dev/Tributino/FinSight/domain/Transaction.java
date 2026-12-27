@@ -8,6 +8,7 @@ import jakarta.persistence.*;
 import org.hibernate.annotations.CreationTimestamp;
 
 import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDateTime;
 import java.util.Objects;
 
@@ -39,6 +40,9 @@ public class Transaction {
 
     @Column(name = "transaction_date", nullable = false)
     private LocalDateTime transactionDate;
+
+    @Column(name = "cancelled_at")
+    private Instant cancelledAt;
 
     @ManyToOne(fetch = FetchType.LAZY, optional = false)
     @JoinColumn(name = "account_id", nullable = false)
@@ -153,7 +157,7 @@ public class Transaction {
         }
     }
 
-    public void cancel() {
+    public void cancel(Instant when) {
         if (this.transactionStatus == TransactionStatus.CANCELLED) {
             throw new IllegalStateException("This transaction is already cancelled.");
         }
@@ -163,6 +167,7 @@ public class Transaction {
         }
 
         this.transactionStatus = TransactionStatus.CANCELLED;
+        this.cancelledAt = when;
     }
 
     public void updateDescription(String newDescription) {
@@ -170,43 +175,25 @@ public class Transaction {
         this.description = newDescription;
     }
 
-    public Long getId() {
-        return id;
-    }
+    public Long getId() { return id; }
 
-    public BigDecimal getAmount() {
-        return amount;
-    }
+    public BigDecimal getAmount() { return amount; }
 
-    public String getDescription() {
-        return description;
-    }
+    public String getDescription() { return description; }
 
-    public TransactionType getTransactionType() {
-        return transactionType;
-    }
+    public TransactionType getTransactionType() { return transactionType; }
 
-    public PaymentMethod getPaymentMethod() {
-        return paymentMethod;
-    }
+    public PaymentMethod getPaymentMethod() { return paymentMethod; }
 
-    public TransactionStatus getTransactionStatus() {
-        return transactionStatus;
-    }
+    public TransactionStatus getTransactionStatus() { return transactionStatus; }
 
-    public LocalDateTime getTransactionDate() {
-        return transactionDate;
-    }
+    public LocalDateTime getTransactionDate() { return transactionDate; }
 
-    public Account getAccount() {
-        return account;
-    }
+    public Instant getCancelledAt() { return cancelledAt; }
 
-    public Category getCategory() {
-        return category;
-    }
+    public Account getAccount() { return account; }
 
-    public LocalDateTime getCreatedAt() {
-        return createdAt;
-    }
+    public Category getCategory() { return category; }
+
+    public LocalDateTime getCreatedAt() { return createdAt; }
 }
