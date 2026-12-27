@@ -69,13 +69,13 @@ public class SecurityFilter extends OncePerRequestFilter {
     }
 
     private void authenticate(DecodedJWT jwt, HttpServletRequest request) {
-        String email = jwt.getSubject();
+        Long userId = parseUserId(jwt.getSubject());
 
-        if (email == null || email.isBlank()) {
+        if (userId == null) {
             return;
         }
 
-        userRepository.findByEmail(email)
+        userRepository.findById(userId)
                 .filter(User::isEnabled)
                 .filter(user -> isTokenVersionValid(jwt, user))
                 .ifPresent(user -> {
@@ -102,5 +102,16 @@ public class SecurityFilter extends OncePerRequestFilter {
         }
 
         return authHeader.substring(7);
+    }
+
+    private Long parseUserId(String subject) {
+        if (subject == null || subject.isBlank()) {
+            return null;
+        }
+        try {
+            return Long.valueOf(subject);
+        } catch (NumberFormatException ex) {
+            return null;
+        }
     }
 }
