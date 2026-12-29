@@ -9,7 +9,7 @@ import org.springframework.test.context.ActiveProfiles;
 @SpringBootTest
 @ActiveProfiles("test")
 @Import(TestcontainersConfig.class)
-class FinSightApplicationTests {
+class FinSightApplicationIT {
 
     @Test
     void contextLoads() {

@@ -1,5 +1,6 @@
 package dev.Tributino.FinSight.service;
 
+import dev.Tributino.FinSight.config.ConcurrencySupport;
 import dev.Tributino.FinSight.config.TestcontainersConfig;
 import dev.Tributino.FinSight.domain.Account;
 import dev.Tributino.FinSight.domain.Category;
@@ -20,11 +21,13 @@ import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
+import java.time.Duration;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -47,6 +50,7 @@ class TransactionConcurrencyIT {
     @Autowired private CategoryRepository categoryRepository;
     @Autowired private TransactionRepository transactionRepository;
     @Autowired private PlatformTransactionManager transactionManager;
+    @Autowired private JdbcTemplate jdbcTemplate;
 
     private User testUser;
     private Account testAccount;
@@ -96,9 +100,9 @@ class TransactionConcurrencyIT {
             });
         }
 
-        assertThat(readyLatch.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(readyLatch.await(30, TimeUnit.SECONDS)).isTrue();
         startLatch.countDown();
-        assertThat(doneLatch.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(doneLatch.await(30, TimeUnit.SECONDS)).isTrue();
         executorService.shutdown();
         assertThat(executorService.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
 
@@ -145,9 +149,9 @@ class TransactionConcurrencyIT {
             });
         }
 
-        assertThat(readyLatch.await(5, TimeUnit.SECONDS)).isTrue();
+        assertThat(readyLatch.await(30, TimeUnit.SECONDS)).isTrue();
         startLatch.countDown();
-        assertThat(doneLatch.await(10, TimeUnit.SECONDS)).isTrue();
+        assertThat(doneLatch.await(30, TimeUnit.SECONDS)).isTrue();
         executorService.shutdown();
         assertThat(executorService.awaitTermination(5, TimeUnit.SECONDS)).isTrue();
 
@@ -175,7 +179,7 @@ class TransactionConcurrencyIT {
         Future<?> cancellation = template.execute(status -> {
             Account lockedAccount = accountRepository.findByIdForUpdate(testAccount.getId()).orElseThrow();
             Future<?> future = executor.submit(() -> transactionService.cancelTransaction(transactionId, testUser));
-            sleep(500);
+            awaitBlockedSession();
             lockedAccount.credit(new BigDecimal("50.00"));
             accountRepository.saveAndFlush(lockedAccount);
             return future;
@@ -204,7 +208,7 @@ class TransactionConcurrencyIT {
         Future<?> updateFuture = template.execute(status -> {
             transactionRepository.findByIdForUpdate(transactionId).orElseThrow();
             Future<?> future = executor.submit(() -> transactionService.updateDescription(transactionId, newDescription, testUser));
-            sleep(500);
+            awaitBlockedSession();
             transactionService.cancelTransaction(transactionId, testUser);
             return future;
         });
@@ -220,11 +224,15 @@ class TransactionConcurrencyIT {
         assertThat(finalAccount.getBalance()).isEqualByComparingTo(new BigDecimal("100.00"));
     }
 
-    private static void sleep(long millis) {
+    private void awaitBlockedSession() {
         try {
-            Thread.sleep(millis);
+            boolean blocked = ConcurrencySupport.eventually(Duration.ofSeconds(10), () ->
+                    jdbcTemplate.queryForObject(
+                            "SELECT count(*) FROM pg_locks WHERE NOT granted", Integer.class) > 0);
+            assertThat(blocked).as("concurrent operation should be waiting for the lock").isTrue();
         } catch (InterruptedException e) {
             Thread.currentThread().interrupt();
+            throw new IllegalStateException(e);
         }
     }
 }
