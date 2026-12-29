@@ -13,13 +13,13 @@ public class TestcontainersConfig {
     @Bean
     @ServiceConnection
     PostgreSQLContainer<?> postgresContainer() {
-        return new PostgreSQLContainer<>(DockerImageName.parse("postgres:17-alpine"));
+        return new PostgreSQLContainer<>(DockerImageName.parse("postgres:17.12"));
     }
 
     @Bean
     @ServiceConnection(name = "redis")
     GenericContainer<?> redisContainer() {
-        return new GenericContainer<>(DockerImageName.parse("redis:alpine"))
+        return new GenericContainer<>(DockerImageName.parse("redis:7.4.12-alpine"))
                 .withExposedPorts(6379);
     }
 }

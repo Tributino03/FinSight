@@ -38,8 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-@Import({TestcontainersConfig.class, SecurityIntegrationTest.SecurityProbeController.class})
-class SecurityIntegrationTest {
+@Import({TestcontainersConfig.class, SecurityIntegrationIT.SecurityProbeController.class})
+class SecurityIntegrationIT {
 
     private static final String PROTECTED_URL = "/api/security-probe";
     private static final String ADMIN_URL = "/api/admin/security-probe";
