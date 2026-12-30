@@ -13,6 +13,7 @@ import dev.Tributino.FinSight.validation.SortScope;
 import jakarta.validation.Valid;
 import org.springframework.data.domain.Pageable;
 import org.springframework.data.web.PageableDefault;
+import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -68,8 +69,8 @@ public class TransactionController {
     @GetMapping("/account/{accountId}/filter")
     public ResponseEntity<PageResponse<TransactionResponse>> filterTransactionsByAccountAndDate(
             @PathVariable Long accountId,
-            @RequestParam LocalDateTime startDate,
-            @RequestParam LocalDateTime endDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime startDate,
+            @RequestParam @DateTimeFormat(iso = DateTimeFormat.ISO.DATE_TIME) LocalDateTime endDate,
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.TRANSACTION)
             @PageableDefault(size = 10, sort = "id") Pageable pageable) {
