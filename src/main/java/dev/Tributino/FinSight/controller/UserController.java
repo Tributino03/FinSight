@@ -1,5 +1,7 @@
 package dev.Tributino.FinSight.controller;
 
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.user.RegisterRequest;
 import dev.Tributino.FinSight.dto.user.RegistrationResponse;
@@ -28,6 +30,8 @@ public class UserController {
         this.authRateLimitService = authRateLimitService;
     }
 
+    @SecurityRequirements
+    @ApiResponse(responseCode = "202", description = "Resposta igual para e-mail novo ou ja cadastrado", useReturnTypeSchema = true)
     @PostMapping
     public ResponseEntity<RegistrationResponse> register(
             @Valid @RequestBody RegisterRequest request,
@@ -54,6 +58,7 @@ public class UserController {
         return ResponseEntity.ok(userService.update(loggedUser, request));
     }
 
+    @ApiResponse(responseCode = "204", description = "Usuario e dados removidos")
     @DeleteMapping("/me")
     public ResponseEntity<Void> delete(
             @AuthenticationPrincipal User loggedUser

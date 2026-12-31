@@ -1,5 +1,12 @@
 package dev.Tributino.FinSight.controller;
 
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.Parameter;
+import io.swagger.v3.oas.annotations.headers.Header;
+import io.swagger.v3.oas.annotations.media.Content;
+import io.swagger.v3.oas.annotations.media.Schema;
+import dev.Tributino.FinSight.exception.ErrorResponse;
 import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.PageResponse;
 import dev.Tributino.FinSight.dto.transaction.TransactionRequest;
@@ -101,8 +108,20 @@ public class TransactionController {
                 transactionService.findByTransactionType(transactionType, loggedUser, pageable));
     }
 
+    @Operation(summary = "Lancar debito")
+    @ApiResponse(responseCode = "201", description = "Lancamento criado ou repetido", useReturnTypeSchema = true,
+            headers = @Header(name = IDEMPOTENT_REPLAYED_HEADER,
+                    description = "true quando a resposta veio de uma chamada anterior",
+                    schema = @Schema(type = "boolean")))
+    @ApiResponse(responseCode = "409", description = "Conflito de concorrencia ou de estado (ex.: conta arquivada)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "422", description = "Idempotency-Key reutilizada com outra requisicao",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @PostMapping("/account/{accountId}/category/{categoryId}/debit")
     public ResponseEntity<TransactionResponse> createDebit(
+            @Parameter(description = "Obrigatoria. Um UUID novo por lancamento; repita o mesmo valor apenas "
+                    + "ao reenviar a mesma requisicao. Vale por 24 horas.",
+                    schema = @Schema(minLength = 16, maxLength = 100, pattern = "^[A-Za-z0-9_-]{16,100}$"))
             @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
             @Valid @RequestBody TransactionRequest request,
             @PathVariable Long accountId,
@@ -122,8 +141,20 @@ public class TransactionController {
         return toCreatedResponse(result);
     }
 
+    @Operation(summary = "Lancar credito")
+    @ApiResponse(responseCode = "201", description = "Lancamento criado ou repetido", useReturnTypeSchema = true,
+            headers = @Header(name = IDEMPOTENT_REPLAYED_HEADER,
+                    description = "true quando a resposta veio de uma chamada anterior",
+                    schema = @Schema(type = "boolean")))
+    @ApiResponse(responseCode = "409", description = "Conflito de concorrencia ou de estado (ex.: conta arquivada)",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
+    @ApiResponse(responseCode = "422", description = "Idempotency-Key reutilizada com outra requisicao",
+            content = @Content(schema = @Schema(implementation = ErrorResponse.class)))
     @PostMapping("/account/{accountId}/category/{categoryId}/credit")
     public ResponseEntity<TransactionResponse> createCredit(
+            @Parameter(description = "Obrigatoria. Um UUID novo por lancamento; repita o mesmo valor apenas "
+                    + "ao reenviar a mesma requisicao. Vale por 24 horas.",
+                    schema = @Schema(minLength = 16, maxLength = 100, pattern = "^[A-Za-z0-9_-]{16,100}$"))
             @RequestHeader(IDEMPOTENCY_KEY_HEADER) String idempotencyKey,
             @Valid @RequestBody TransactionRequest request,
             @PathVariable Long accountId,

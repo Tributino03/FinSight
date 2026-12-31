@@ -1,5 +1,6 @@
 package dev.Tributino.FinSight.controller;
 
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.account.AccountBalanceResponse;
 import dev.Tributino.FinSight.dto.account.AccountRequest;
@@ -52,6 +53,7 @@ public class AccountController {
         return ResponseEntity.ok(accountService.findByUserId(loggedUser.getId(), loggedUser));
     }
 
+    @ApiResponse(responseCode = "201", description = "Conta criada", useReturnTypeSchema = true)
     @PostMapping
     public ResponseEntity<AccountResponse> create(
             @Valid @RequestBody AccountRequest request,
@@ -70,6 +72,7 @@ public class AccountController {
         return ResponseEntity.ok(updatedAccount);
     }
 
+    @ApiResponse(responseCode = "204", description = "Conta arquivada; o historico e preservado")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> delete(
             @PathVariable Long id,

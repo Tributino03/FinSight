@@ -1,5 +1,6 @@
 package dev.Tributino.FinSight.controller;
 
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import dev.Tributino.FinSight.domain.User;
 import dev.Tributino.FinSight.dto.PageResponse;
 import dev.Tributino.FinSight.dto.category.CategoryRequest;
@@ -59,6 +60,7 @@ public class CategoryController {
         return ResponseEntity.ok(categoryService.findExpensesByUser(loggedUser, pageable));
     }
 
+    @ApiResponse(responseCode = "201", description = "Categoria criada", useReturnTypeSchema = true)
     @PostMapping
     public ResponseEntity<CategoryResponse> createCustomCategory(
             @Valid @RequestBody CategoryRequest categoryRequest,
@@ -78,6 +80,7 @@ public class CategoryController {
         return ResponseEntity.ok(updateCategory);
     }
 
+    @ApiResponse(responseCode = "204", description = "Categoria arquivada")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteCategory(
             @PathVariable Long id,
