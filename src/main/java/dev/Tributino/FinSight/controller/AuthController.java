@@ -1,5 +1,8 @@
 package dev.Tributino.FinSight.controller;
 
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
+import io.swagger.v3.oas.annotations.Parameter;
 import dev.Tributino.FinSight.dto.user.LoginRequest;
 import dev.Tributino.FinSight.dto.user.TokenResponse;
 import dev.Tributino.FinSight.service.AuthRateLimitService;
@@ -21,6 +24,8 @@ public class AuthController {
         this.rateLimitService = rateLimitService;
     }
 
+    @SecurityRequirements
+    @ApiResponse(responseCode = "200", description = "Token JWT", useReturnTypeSchema = true)
     @PostMapping("/login")
     public ResponseEntity<TokenResponse> login(@Valid @RequestBody LoginRequest request,
                                                HttpServletRequest httpRequest) {
@@ -32,8 +37,9 @@ public class AuthController {
         return ResponseEntity.ok(new TokenResponse(token));
     }
 
+    @ApiResponse(responseCode = "204", description = "Token revogado")
     @PostMapping("/logout")
-    public ResponseEntity<Void> logout(@RequestHeader("Authorization") String authHeader) {
+    public ResponseEntity<Void> logout(@Parameter(hidden = true) @RequestHeader("Authorization") String authHeader) {
         if (authHeader.startsWith("Bearer ")) {
             authService.logout(authHeader.substring(7));
         }

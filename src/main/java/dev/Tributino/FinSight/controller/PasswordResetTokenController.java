@@ -1,5 +1,7 @@
 package dev.Tributino.FinSight.controller;
 
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
+import io.swagger.v3.oas.annotations.security.SecurityRequirements;
 import dev.Tributino.FinSight.dto.passwordresettoken.ForgotPasswordRequest;
 import dev.Tributino.FinSight.dto.passwordresettoken.MessageResponse;
 import dev.Tributino.FinSight.dto.passwordresettoken.ResetPasswordRequest;
@@ -30,6 +32,7 @@ public class PasswordResetTokenController {
         this.rateLimitService = rateLimitService;
     }
 
+    @SecurityRequirements
     @PostMapping("/forgot")
     public ResponseEntity<MessageResponse> forgotPassword(@Valid @RequestBody ForgotPasswordRequest request,
                                                           HttpServletRequest httpRequest) {
@@ -38,6 +41,8 @@ public class PasswordResetTokenController {
         return ResponseEntity.ok(new MessageResponse(GENERIC_FORGOT_MESSAGE));
     }
 
+    @SecurityRequirements
+    @ApiResponse(responseCode = "204", description = "Senha redefinida")
     @PostMapping("/reset")
     public ResponseEntity<Void> resetPassword(@Valid @RequestBody ResetPasswordRequest request,
                                               HttpServletRequest httpRequest) {
