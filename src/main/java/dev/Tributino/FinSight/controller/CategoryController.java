@@ -1,6 +1,8 @@
 package dev.Tributino.FinSight.controller;
 
+import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import dev.Tributino.FinSight.domain.User;
+import dev.Tributino.FinSight.dto.PageResponse;
 import dev.Tributino.FinSight.dto.category.CategoryRequest;
 import dev.Tributino.FinSight.dto.category.CategoryResponse;
 import dev.Tributino.FinSight.dto.category.CategoryUpdateRequest;
@@ -15,8 +17,6 @@ import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.List;
-
 @RestController
 @RequestMapping("/api/categories")
 public class CategoryController {
@@ -28,7 +28,7 @@ public class CategoryController {
     }
 
     @GetMapping
-    public ResponseEntity<List<CategoryResponse>> findAllByUser(
+    public ResponseEntity<PageResponse<CategoryResponse>> findAllByUser(
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.CATEGORY)
             @PageableDefault(size = 10, sort = "id") Pageable pageable
@@ -44,7 +44,7 @@ public class CategoryController {
     }
 
     @GetMapping("/income")
-    public ResponseEntity<List<CategoryResponse>> findIncomesByUser(
+    public ResponseEntity<PageResponse<CategoryResponse>> findIncomesByUser(
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.CATEGORY)
             @PageableDefault(size = 10, sort = "id") Pageable pageable) {
@@ -52,7 +52,7 @@ public class CategoryController {
     }
 
     @GetMapping("/expense")
-    public ResponseEntity<List<CategoryResponse>> findExpensesByUser(
+    public ResponseEntity<PageResponse<CategoryResponse>> findExpensesByUser(
             @AuthenticationPrincipal User loggedUser,
             @AllowedSort(SortScope.CATEGORY)
             @PageableDefault(size = 10, sort = "id") Pageable pageable
@@ -60,6 +60,7 @@ public class CategoryController {
         return ResponseEntity.ok(categoryService.findExpensesByUser(loggedUser, pageable));
     }
 
+    @ApiResponse(responseCode = "201", description = "Categoria criada", useReturnTypeSchema = true)
     @PostMapping
     public ResponseEntity<CategoryResponse> createCustomCategory(
             @Valid @RequestBody CategoryRequest categoryRequest,
@@ -79,6 +80,7 @@ public class CategoryController {
         return ResponseEntity.ok(updateCategory);
     }
 
+    @ApiResponse(responseCode = "204", description = "Categoria arquivada")
     @DeleteMapping("/{id}")
     public ResponseEntity<Void> deleteCategory(
             @PathVariable Long id,

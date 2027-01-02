@@ -19,14 +19,16 @@ import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.InOrder;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -40,6 +42,8 @@ import static org.mockito.Mockito.*;
 @DisplayName("TransactionService Ownership Tests")
 class TransactionServiceTest {
 
+    private static final Instant NOW = Instant.parse("2026-06-01T12:00:00Z");
+
     @Mock
     private TransactionRepository transactionRepository;
 
@@ -52,7 +56,6 @@ class TransactionServiceTest {
     @Mock
     private TransactionMapper transactionMapper;
 
-    @InjectMocks
     private TransactionService transactionService;
 
     private User owner;
@@ -65,16 +68,25 @@ class TransactionServiceTest {
 
     @BeforeEach
     void setUp() {
+        transactionService = new TransactionService(
+                transactionRepository,
+                accountService,
+                categoryService,
+                transactionMapper,
+                Clock.fixed(NOW, ZoneOffset.UTC)
+        );
+
         owner = mock(User.class);
         attacker = mock(User.class);
         ownerAccount = mock(Account.class);
         ownerCategory = mock(Category.class);
         ownerTransaction = mock(Transaction.class);
+        pageable = mock(Pageable.class);
 
         transactionRequest = new TransactionRequest(
                 new BigDecimal("50.00"),
                 "fitness",
-                LocalDateTime.now(),
+                LocalDateTime.of(2026, 1, 10, 10, 0),
                 PaymentMethod.DEBIT_CARD
         );
 
@@ -140,7 +152,7 @@ class TransactionServiceTest {
             when(transactionRepository.findByAccountId(10L, pageable)).thenReturn(new PageImpl<>(List.of(ownerTransaction)));
             when(transactionMapper.toResponse(ownerTransaction)).thenReturn(response);
 
-            List<TransactionResponse> result = transactionService.findByAccountId(10L, owner, pageable);
+            List<TransactionResponse> result = transactionService.findByAccountId(10L, owner, pageable).content();
 
             assertThat(result).hasSize(1).contains(response);
             verify(accountService).findEntityByIdAndUser(10L, owner);
@@ -175,7 +187,7 @@ class TransactionServiceTest {
                     .thenReturn(new PageImpl<>(List.of(ownerTransaction)));
             when(transactionMapper.toResponse(ownerTransaction)).thenReturn(response);
 
-            List<TransactionResponse> result = transactionService.findByCategoryId(5L, owner, pageable);
+            List<TransactionResponse> result = transactionService.findByCategoryId(5L, owner, pageable).content();
 
             assertThat(result).hasSize(1).contains(response);
             verify(categoryService).findEntityByIdAndUser(5L, owner);
@@ -190,7 +202,7 @@ class TransactionServiceTest {
             when(transactionRepository.findByCategoryIdAndAccount_UserId(5L, 2L, pageable))
                     .thenReturn(new PageImpl<>(List.of()));
 
-            List<TransactionResponse> result = transactionService.findByCategoryId(5L, attacker, pageable);
+            List<TransactionResponse> result = transactionService.findByCategoryId(5L, attacker, pageable).content();
 
             assertThat(result).isEmpty();
             verify(transactionRepository).findByCategoryIdAndAccount_UserId(5L, 2L, pageable);
@@ -219,12 +231,9 @@ class TransactionServiceTest {
         @Test
         @DisplayName("should throw RuntimeException when database fails while saving created debit")
         void shouldThrowRuntimeExceptionWhenDatabaseFailsOnCreateDebit() {
-
             when(ownerCategory.getCategoryType()).thenReturn(CategoryType.EXPENSE);
-
             when(accountService.findEntityByIdAndUserForUpdate(anyLong(), any(User.class))).thenReturn(ownerAccount);
             when(categoryService.findEntityByIdAndUser(anyLong(), any(User.class))).thenReturn(ownerCategory);
-
             when(transactionRepository.save(any(Transaction.class)))
                     .thenThrow(new RuntimeException("Database connection timeout"));
 
@@ -249,12 +258,9 @@ class TransactionServiceTest {
         @Test
         @DisplayName("should throw RuntimeException when database fails while saving created credit")
         void shouldThrowRuntimeExceptionWhenDatabaseFailsOnCreateCredit() {
-
             when(ownerCategory.getCategoryType()).thenReturn(CategoryType.INCOME);
-
             when(accountService.findEntityByIdAndUserForUpdate(anyLong(), any(User.class))).thenReturn(ownerAccount);
             when(categoryService.findEntityByIdAndUser(anyLong(), any(User.class))).thenReturn(ownerCategory);
-
             when(transactionRepository.save(any(Transaction.class)))
                     .thenThrow(new RuntimeException("Database connection timeout"));
 
@@ -327,7 +333,7 @@ class TransactionServiceTest {
             TransactionResponse result = transactionService.cancelTransaction(100L, owner);
 
             assertThat(result).isEqualTo(response);
-            verify(ownerTransaction).cancel();
+            verify(ownerTransaction).cancel(NOW);
             verify(ownerAccount).credit(new BigDecimal("50.00"));
             verify(ownerAccount, never()).debit(any());
 
@@ -355,7 +361,7 @@ class TransactionServiceTest {
             TransactionResponse result = transactionService.cancelTransaction(100L, owner);
 
             assertThat(result).isEqualTo(response);
-            verify(ownerTransaction).cancel();
+            verify(ownerTransaction).cancel(NOW);
             verify(ownerAccount).debit(new BigDecimal("50.00"));
             verify(ownerAccount, never()).credit(any());
         }
@@ -374,7 +380,7 @@ class TransactionServiceTest {
             TransactionResponse result = transactionService.cancelTransaction(100L, owner);
 
             assertThat(result).isEqualTo(response);
-            verify(ownerTransaction, never()).cancel();
+            verify(ownerTransaction, never()).cancel(any());
             verify(ownerAccount, never()).credit(any());
             verify(ownerAccount, never()).debit(any());
             verify(transactionRepository, never()).save(any());
@@ -419,7 +425,7 @@ class TransactionServiceTest {
                     .isInstanceOf(EntityNotFoundException.class)
                     .hasMessage("Transaction not found");
 
-            verify(ownerTransaction, never()).cancel();
+            verify(ownerTransaction, never()).cancel(any());
             verify(transactionRepository, never()).save(any());
         }
 

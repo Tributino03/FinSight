@@ -186,11 +186,12 @@ public class AuthConcurrencyIT {
         @DisplayName("Should return each user's own token when different users log in simultaneously")
         void differentUsersDoNotLeakTokens() throws Exception {
             int users = 10;
+            List<Long> ids = new ArrayList<>();
             List<Callable<String>> tasks = new ArrayList<>();
 
             for (int i = 0; i < users; i++) {
                 String email = emailOf(i);
-                createUser(email);
+                ids.add(createUser(email).getId());
                 tasks.add(() -> login(email));
             }
 
@@ -202,7 +203,7 @@ public class AuthConcurrencyIT {
                 assertThat(result.error()).isNull();
                 assertThat(decode(result.value()).getSubject())
                         .as("token of user %d must belong to user %d", i, i)
-                        .isEqualTo(emailOf(i));
+                        .isEqualTo(String.valueOf(ids.get(i)));
             }
         }
 
@@ -236,7 +237,7 @@ public class AuthConcurrencyIT {
 
                 if (i % 2 == 0) {
                     assertThat(result.error()).isNull();
-                    assertThat(decode(result.value()).getSubject()).isEqualTo(user.getEmail());
+                    assertThat(decode(result.value()).getSubject()).isEqualTo(String.valueOf(user.getId()));
                 } else {
                     assertThat(result.value()).isNull();
                     assertThat(result.error()).isInstanceOf(BadCredentialsException.class);

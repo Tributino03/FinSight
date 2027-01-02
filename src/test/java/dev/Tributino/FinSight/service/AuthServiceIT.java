@@ -64,7 +64,7 @@ class AuthServiceIT {
             String token = authService.login(EMAIL, PASSWORD);
 
             DecodedJWT jwt = decode(token);
-            assertThat(jwt.getSubject()).isEqualTo(EMAIL);
+            assertThat(jwt.getSubject()).isEqualTo(String.valueOf(user.getId()));
             assertThat(jwt.getId()).isNotBlank();
             assertThat(jwt.getClaim("tokenVersion").asInt()).isEqualTo(user.getTokenVersion());
         }

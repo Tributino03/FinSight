@@ -7,7 +7,7 @@ import org.springframework.stereotype.Component;
 @Component
 public class TransactionMapper {
 
-    public TransactionResponse toResponse(Transaction transaction){
+    public TransactionResponse toResponse(Transaction transaction) {
         return new TransactionResponse(
                 transaction.getId(),
                 transaction.getAmount(),
@@ -15,7 +15,9 @@ public class TransactionMapper {
                 transaction.getTransactionType(),
                 transaction.getTransactionDate(),
                 transaction.getPaymentMethod(),
-                transaction.getTransactionStatus()
+                transaction.getTransactionStatus(),
+                transaction.getAccount().getId(),
+                transaction.getCategory().getId()
         );
     }
 }

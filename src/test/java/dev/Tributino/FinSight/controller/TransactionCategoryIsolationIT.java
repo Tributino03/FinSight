@@ -88,8 +88,8 @@ class TransactionCategoryIsolationIT {
     void systemCategoryReturnsOnlyOwnTransactions() throws Exception {
         byCategory(systemCategory.getId(), aliceToken)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(1))
-                .andExpect(jsonPath("$[0].description").value("alice-purchase"))
+                .andExpect(jsonPath("$.content.length()").value(1))
+                .andExpect(jsonPath("$.content[0].description").value("alice-purchase"))
                 .andExpect(content().string(not(containsString("bob"))));
     }
 
@@ -98,7 +98,7 @@ class TransactionCategoryIsolationIT {
     void systemCategoryIsEmptyForUserWithoutTransactions() throws Exception {
         byCategory(systemCategory.getId(), carolToken)
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$.length()").value(0));
+                .andExpect(jsonPath("$.content.length()").value(0));
     }
 
     @Test

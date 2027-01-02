@@ -7,18 +7,21 @@ import dev.Tributino.FinSight.dto.account.AccountResponse;
 import dev.Tributino.FinSight.enums.AccountType;
 import dev.Tributino.FinSight.mapper.AccountMapper;
 import dev.Tributino.FinSight.repository.AccountRepository;
+import dev.Tributino.FinSight.repository.TransactionRepository;
 import jakarta.persistence.EntityNotFoundException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Nested;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.InjectMocks;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
 import java.math.BigDecimal;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 
@@ -30,16 +33,13 @@ import static org.mockito.Mockito.*;
 @DisplayName("AccountService Ownership Tests")
 class AccountServiceTest {
 
-    @Mock
-    private AccountRepository accountRepository;
+    private static final Instant NOW = Instant.parse("2026-06-01T12:00:00Z");
 
-    @Mock
-    private UserService userService;
+    @Mock private AccountRepository accountRepository;
+    @Mock private UserService userService;
+    @Mock private AccountMapper accountMapper;
+    @Mock private TransactionRepository transactionRepository;
 
-    @Mock
-    private AccountMapper accountMapper;
-
-    @InjectMocks
     private AccountService accountService;
 
     private User owner;
@@ -48,6 +48,9 @@ class AccountServiceTest {
 
     @BeforeEach
     void setUp() {
+        accountService = new AccountService(accountRepository, userService, accountMapper,
+                transactionRepository, Clock.fixed(NOW, ZoneOffset.UTC));
+
         owner = mock(User.class);
         attacker = mock(User.class);
         ownerAccount = mock(Account.class);
@@ -177,13 +180,13 @@ class AccountServiceTest {
         void shouldReturnAccountsWhenListingOwnAccounts() {
             AccountResponse response = mock(AccountResponse.class);
 
-            when(accountRepository.findByUserId(1L)).thenReturn(List.of(ownerAccount));
+            when(accountRepository.findByUserIdAndArchivedAtIsNull(1L)).thenReturn(List.of(ownerAccount));
             when(accountMapper.toResponse(ownerAccount)).thenReturn(response);
 
             List<AccountResponse> result = accountService.findByUserId(1L, owner);
 
             assertThat(result).hasSize(1).contains(response);
-            verify(accountRepository).findByUserId(1L);
+            verify(accountRepository).findByUserIdAndArchivedAtIsNull(1L);
         }
 
         @Test
@@ -193,7 +196,7 @@ class AccountServiceTest {
                     .isInstanceOf(AccessDeniedException.class)
                     .hasMessage("Access denied: You can only list your own accounts.");
 
-            verify(accountRepository, never()).findByUserId(anyLong());
+            verify(accountRepository, never()).findByUserIdAndArchivedAtIsNull(anyLong());
         }
     }
 
@@ -237,13 +240,14 @@ class AccountServiceTest {
     class Delete {
 
         @Test
-        @DisplayName("should delete account when user is the owner")
+        @DisplayName("should archive instead of deleting when user is the owner")
         void shouldDeleteAccountWhenUserIsOwner() {
             when(accountRepository.findByIdForUpdate(10L)).thenReturn(Optional.of(ownerAccount));
 
             accountService.delete(10L, owner);
 
-            verify(accountRepository).delete(ownerAccount);
+            verify(ownerAccount).archive(NOW);
+            verify(accountRepository, never()).delete(any());
         }
 
         @Test

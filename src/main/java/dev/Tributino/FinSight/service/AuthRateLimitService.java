@@ -31,12 +31,8 @@ public class AuthRateLimitService {
     }
 
     public void checkLogin(String ip, String email) {
-        enforce(limiter.peek(accountKey(email), props.loginAccount()), "login_account");
         enforce(limiter.consume("rate:login:ip:" + ip, props.loginIp()), "login_ip");
-    }
-
-    public void recordLoginFailure(String email) {
-        limiter.recordAttempt(accountKey(email), props.loginAccount());
+        enforce(limiter.consume(accountKey(email), props.loginAccount()), "login_account");
     }
 
     public void recordLoginSuccess(String email) {
@@ -57,6 +53,25 @@ public class AuthRateLimitService {
         limiter.recordAttempt(resetFailuresKey(ip), props.resetFailuresIp());
     }
 
+    public void checkPasswordChange(Long userId) {
+        enforce(limiter.consume(passwordChangeKey(userId), props.passwordChangeUser()), "password_change_user");
+    }
+
+    public boolean claimPasswordChangeAlert(Long userId) {
+        RateLimitProperties.Rule rule = props.passwordChangeUser();
+        try {
+            if (limiter.peek(passwordChangeKey(userId), rule).allowed()) {
+                return false;
+            }
+        } catch (RateLimiterUnavailableException ex) {
+            return false;
+        }
+        return limiter.tryMarkOnce("rate:pwchange:alert:" + userId, rule.window());
+    }
+
+    public void recordPasswordChangeSuccess(Long userId) {
+        limiter.reset(passwordChangeKey(userId));
+    }
 
     private void enforce(Decision decision, String limitName) {
         if (!decision.allowed()) {
@@ -73,6 +88,10 @@ public class AuthRateLimitService {
         return "rate:reset:fail:ip:" + ip;
     }
 
+    private String passwordChangeKey(Long userId) {
+        return "rate:pwchange:user:" + userId;
+    }
+
     private String normalize(String email) {
         return email.trim().toLowerCase(Locale.ROOT);
     }
@@ -86,33 +105,4 @@ public class AuthRateLimitService {
             throw new InternalProcessingException("SHA-256 algorithm not available", ex);
         }
     }
-
-    public void checkPasswordChange(Long userId) {
-        enforce(limiter.peek(passwordChangeKey(userId), props.passwordChangeUser()), "password_change_user");
-    }
-
-    public boolean recordPasswordChangeFailure(Long userId) {
-        String key = passwordChangeKey(userId);
-        RateLimitProperties.Rule rule = props.passwordChangeUser();
-
-        limiter.recordAttempt(key, rule);
-
-        try {
-            if (limiter.peek(key, rule).allowed()) {
-                return false;
-            }
-        } catch (RateLimiterUnavailableException ex) {
-            return false;
-        }
-        return limiter.tryMarkOnce("rate:pwchange:alert:" + userId, rule.window());
-    }
-
-    public void recordPasswordChangeSuccess(Long userId) {
-        limiter.reset(passwordChangeKey(userId));
-    }
-
-    private String passwordChangeKey(Long userId) {
-        return "rate:pwchange:user:" + userId;
-    }
-
 }

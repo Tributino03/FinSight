@@ -38,8 +38,8 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @AutoConfigureMockMvc
 @ActiveProfiles("test")
 @Transactional
-@Import({TestcontainersConfig.class, SecurityIntegrationTest.SecurityProbeController.class})
-class SecurityIntegrationTest {
+@Import({TestcontainersConfig.class, SecurityIntegrationIT.SecurityProbeController.class})
+class SecurityIntegrationIT {
 
     private static final String PROTECTED_URL = "/api/security-probe";
     private static final String ADMIN_URL = "/api/admin/security-probe";
@@ -315,7 +315,7 @@ class SecurityIntegrationTest {
     private JWTCreator.Builder validToken(User user) {
         return JWT.create()
                 .withIssuer(ISSUER)
-                .withSubject(user.getEmail())
+                .withSubject(String.valueOf(user.getId()))
                 .withJWTId(UUID.randomUUID().toString())
                 .withClaim("tokenVersion", user.getTokenVersion())
                 .withExpiresAt(Instant.now().plusSeconds(3600));
